@@ -1,0 +1,33 @@
+# ── Secrets ──────────────────────────────────────────────────
+.env
+
+# ── Python ───────────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+dist/
+build/
+*.egg-info/
+.venv/
+venv/
+
+# ── Local data (never commit) ─────────────────────────────────
+repos/              # cloned GitHub repos — rebuilt by index_github.py
+qdrant_storage/     # local Qdrant vector DB — rebuilt by indexers
+logs/
+
+# ── OS ────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── IDE ───────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+
+# ── Claude Code local settings ────────────────────────────────
+.claude/settings.local.json
