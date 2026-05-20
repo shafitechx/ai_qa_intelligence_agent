@@ -1,0 +1,244 @@
+{% extends "base.html" %}
+{% block title %}RAG Knowledge Base{% endblock %}
+
+{% block page_header %}
+<div class="border-b border-slate-200 bg-white px-6 py-4">
+  <h1 class="text-xl font-semibold text-slate-900">Knowledge Base</h1>
+  <p class="text-sm text-slate-500 mt-0.5">Manage indexed sources for RAG retrieval</p>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- Collection stats -->
+<div class="grid grid-cols-2 xl:grid-cols-5 gap-3 mb-6">
+  {% for c in collection_stats %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+    <p class="text-xs font-medium text-slate-500 truncate mb-1">{{ c.name }}</p>
+    <p class="text-2xl font-bold text-slate-900">{{ c.count }}</p>
+    <span class="text-xs
+      {% if c.status == 'indexed' %}text-emerald-600{% elif c.status == 'empty' %}text-amber-500{% else %}text-slate-400{% endif %}">
+      {{ c.status }}
+    </span>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+
+  <!-- GitHub Repos -->
+  <div class="xl:col-span-2 space-y-4">
+
+    <!-- Add Repo -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6" x-data="{open:false}">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="font-semibold text-slate-900">GitHub Repositories</h2>
+        <button @click="open=!open"
+          class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-3 py-1.5 text-xs font-semibold text-white transition-colors">
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+          </svg>
+          Add Repo
+        </button>
+      </div>
+
+      <!-- Add form -->
+      <div x-show="open" x-cloak class="mb-5 border border-slate-200 rounded-xl p-4 bg-slate-50">
+        <form method="post" action="/rag/repos/add">
+          <div class="grid grid-cols-2 gap-3 mb-3">
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Repository (org/repo)</label>
+              <input name="name" type="text" placeholder="my-org/backend-api" required
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400
+                       focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none">
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Branch</label>
+              <input name="branch" type="text" value="main"
+                class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900
+                       focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="block text-xs font-medium text-slate-600 mb-1">Collection</label>
+            <select name="collection"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900
+                     focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none bg-white">
+              <option value="github_backend">github_backend (PHP, Python, TypeScript backend)</option>
+              <option value="github_frontend">github_frontend (React, Vue, Frontend)</option>
+            </select>
+          </div>
+          <div class="flex gap-2">
+            <button type="submit"
+              class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-xs font-semibold text-white transition-colors">
+              Add repository
+            </button>
+            <button type="button" @click="open=false"
+              class="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 transition-colors">
+              Cancel
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Repos list -->
+      {% if repos %}
+      <div class="divide-y divide-slate-50">
+        {% for repo in repos %}
+        <div class="flex items-center justify-between py-3" x-data="{jobId:null,status:null}">
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-900 truncate">{{ repo.display_name }}</p>
+            <p class="text-xs text-slate-400">{{ repo.name }} · {{ repo.branch }} ·
+              <span class="{% if repo.collection == 'github_backend' %}text-orange-500{% else %}text-blue-500{% endif %}">
+                {{ repo.collection }}
+              </span>
+            </p>
+          </div>
+          <div class="flex items-center gap-3 shrink-0">
+            {% if repo.is_indexed %}
+            <span class="text-xs text-slate-400">{{ repo.chunks_indexed }} chunks</span>
+            <span class="inline-flex items-center gap-1 text-xs text-emerald-600">
+              <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
+              </svg>
+              indexed
+            </span>
+            {% else %}
+            <span class="text-xs text-amber-500">not indexed</span>
+            {% endif %}
+
+            <!-- Index button -->
+            <button
+              @click="indexRepo('{{ repo.name }}', $el)"
+              :disabled="status === 'running'"
+              class="text-xs font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-40 transition-colors">
+              <span x-show="status !== 'running'">Index</span>
+              <span x-show="status === 'running'" x-cloak>Indexing…</span>
+            </button>
+
+            <!-- Delete -->
+            <form method="post" action="/rag/repos/{{ repo.id }}/delete"
+              onsubmit="return confirm('Remove {{ repo.name }}?')">
+              <button type="submit" class="text-slate-400 hover:text-red-500 transition-colors">
+                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"/>
+                </svg>
+              </button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="text-sm text-slate-400 text-center py-6">No repositories added yet. Click "Add Repo" to get started.</p>
+      {% endif %}
+    </div>
+
+    <!-- Recent jobs -->
+    {% if recent_jobs %}
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="px-6 py-3.5 border-b border-slate-100 bg-slate-50">
+        <h3 class="text-sm font-semibold text-slate-700">Recent Index Jobs</h3>
+      </div>
+      <div class="divide-y divide-slate-50">
+        {% for job in recent_jobs %}
+        <div class="flex items-center justify-between px-6 py-3">
+          <div>
+            <span class="text-sm font-medium text-slate-700">{{ job.source }}</span>
+            {% if job.repo_name %}<span class="text-xs text-slate-400 ml-1.5">{{ job.repo_name }}</span>{% endif %}
+          </div>
+          <div class="flex items-center gap-3">
+            {% if job.chunks_indexed %}<span class="text-xs text-slate-400">{{ job.chunks_indexed }} chunks</span>{% endif %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+              {% if job.status == 'done' %}bg-emerald-100 text-emerald-700
+              {% elif job.status == 'running' %}bg-blue-100 text-blue-700
+              {% elif job.status == 'failed' %}bg-red-100 text-red-700
+              {% else %}bg-slate-100 text-slate-600{% endif %}">
+              {{ job.status }}
+            </span>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Right column: other sources -->
+  <div class="space-y-4">
+    {% macro indexCard(title, source, desc, color) %}
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5" x-data="{status:null,msg:''}">
+      <h3 class="font-semibold text-slate-900 mb-1">{{ title }}</h3>
+      <p class="text-xs text-slate-500 mb-4">{{ desc }}</p>
+      <button
+        @click="triggerIndex('{{ source }}', $el)"
+        :disabled="status === 'running'"
+        class="w-full rounded-lg border border-slate-300 bg-white hover:bg-slate-50 disabled:opacity-50
+               px-4 py-2 text-sm font-medium text-slate-700 transition-colors">
+        <span x-show="status !== 'running'">Index {{ title }}</span>
+        <span x-show="status === 'running'" x-cloak>Indexing…</span>
+      </button>
+      <p x-show="msg" x-cloak class="mt-2 text-xs" :class="status === 'done' ? 'text-emerald-600' : 'text-red-500'" x-text="msg"></p>
+    </div>
+    {% endmacro %}
+
+    {{ indexCard("Confluence Docs", "confluence", "Business rules, SOPs, architecture docs", "blue") }}
+    {{ indexCard("Jira History", "jira", "Resolved tickets as regression pattern training", "orange") }}
+    {{ indexCard("QA Reports", "qa_docs", "Past QA coverage for feedback loop", "purple") }}
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function triggerIndex(source, btn) {
+  const card = btn.closest('[x-data]');
+  card._x_dataStack[0].status = 'running';
+  card._x_dataStack[0].msg = '';
+  try {
+    const r = await fetch(`/rag/index/${source}`, {method:'POST'});
+    const d = await r.json();
+    if (d.ok) {
+      pollJob(d.job_id, card);
+    } else {
+      card._x_dataStack[0].status = 'failed';
+      card._x_dataStack[0].msg = d.message;
+    }
+  } catch(e) {
+    card._x_dataStack[0].status = 'failed';
+    card._x_dataStack[0].msg = e.message;
+  }
+}
+
+async function indexRepo(repoName, btn) {
+  const row = btn.closest('[x-data]');
+  row._x_dataStack[0].status = 'running';
+  const params = new URLSearchParams({repo_id: repoName});
+  try {
+    const r = await fetch(`/rag/index/github?${params}`, {method:'POST'});
+    const d = await r.json();
+    if (d.ok) pollJob(d.job_id, row);
+    else row._x_dataStack[0].status = 'failed';
+  } catch(e) {
+    row._x_dataStack[0].status = 'failed';
+  }
+}
+
+function pollJob(jobId, el) {
+  const interval = setInterval(async () => {
+    try {
+      const r = await fetch(`/rag/jobs/${jobId}/status`);
+      const d = await r.json();
+      if (d.status === 'done' || d.status === 'failed') {
+        clearInterval(interval);
+        if (el._x_dataStack) {
+          el._x_dataStack[0].status = d.status;
+          el._x_dataStack[0].msg = d.status === 'done'
+            ? `Done — ${d.chunks_indexed} chunks indexed`
+            : `Failed: ${d.error}`;
+        }
+      }
+    } catch(e) { clearInterval(interval); }
+  }, 2500);
+}
+</script>
+{% endblock %}
