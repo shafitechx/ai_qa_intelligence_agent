@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     app_port: int = 8000
     log_level: str = "INFO"
 
+    # Web dashboard
+    admin_password: str = "admin"
+    secret_key: str = "change-me-in-production"
+
     @property
     def trigger_statuses(self) -> list[str]:
         return [s.strip() for s in self.jira_trigger_statuses.split(",")]
