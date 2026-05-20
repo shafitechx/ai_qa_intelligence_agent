@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% block page_header %}
+<div class="border-b border-slate-200 bg-white px-6 py-4">
+  <h1 class="text-xl font-semibold text-slate-900">Settings</h1>
+  <p class="text-sm text-slate-500 mt-0.5">Manage API keys and integration credentials</p>
+</div>
+{% endblock %}
+
+{% block content %}
+<form method="post" action="/settings/save">
+  <div class="space-y-6 max-w-3xl">
+
+    {% for section_name, fields in sections.items() %}
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden" x-data>
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+        <h2 class="font-semibold text-slate-900">{{ section_name }}</h2>
+
+        <!-- Test connection button for each section -->
+        {% if section_name == 'Jira' %}
+        <button type="button" @click="testConn('/settings/test/jira', $el)"
+          class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>
+        {% elif section_name == 'Confluence' %}
+        <button type="button" @click="testConn('/settings/test/confluence', $el)"
+          class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>
+        {% elif section_name == 'GitHub' %}
+        <button type="button" @click="testConn('/settings/test/github', $el)"
+          class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>
+        {% elif section_name == 'LLM' %}
+        <div class="flex gap-3">
+          <button type="button" @click="testConn('/settings/test/groq', $el)"
+            class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test Groq</button>
+          <button type="button" @click="testConn('/settings/test/anthropic', $el)"
+            class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test Anthropic</button>
+        </div>
+        {% elif section_name == 'Qdrant' %}
+        <button type="button" @click="testConn('/settings/test/qdrant', $el)"
+          class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>
+        {% endif %}
+      </div>
+
+      <!-- Connection test result -->
+      <div x-data="{msg:'',ok:null}"
+           @test-result.window="msg=$event.detail.message; ok=$event.detail.ok"
+           x-show="msg" x-cloak
+           class="px-6 py-2 text-xs border-b"
+           :class="ok ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-red-50 text-red-700 border-red-100'"
+           x-text="msg"></div>
+
+      <div class="divide-y divide-slate-50">
+        {% for f in fields %}
+        <div class="px-6 py-4 flex items-start gap-4">
+          <div class="flex-1 min-w-0">
+            <label class="block text-sm font-medium text-slate-700 mb-1" for="field_{{ f.key }}">
+              {{ f.label }}
+              {% if f.is_set %}
+              <span class="ml-1.5 text-xs font-normal text-emerald-600">● set</span>
+              {% else %}
+              <span class="ml-1.5 text-xs font-normal text-slate-400">○ not set</span>
+              {% endif %}
+            </label>
+            {% if f.description %}
+            <p class="text-xs text-slate-400 mb-1.5">{{ f.description }}</p>
+            {% endif %}
+            <input
+              id="field_{{ f.key }}"
+              name="{{ f.key }}"
+              type="{% if f.is_secret %}password{% else %}text{% endif %}"
+              value="{{ f.value if not f.is_secret else '' }}"
+              placeholder="{{ f.display if f.is_secret and f.is_set else ('Not set' if f.is_secret else '') }}"
+              class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400
+                     focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition"
+            >
+          </div>
+          {% if f.is_secret %}
+          <button type="button" class="mt-7 text-slate-400 hover:text-slate-600 transition-colors"
+            @click="const i=document.getElementById('field_{{ f.key }}'); i.type=i.type==='password'?'text':'password'"
+            title="Show/hide">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M2.036 12.322a1.012 1.012 0 010-.639C3.423 7.51 7.36 4.5 12 4.5c4.638 0 8.573 3.007 9.963 7.178.07.207.07.431 0 .639C20.577 16.49 16.64 19.5 12 19.5c-4.638 0-8.573-3.007-9.963-7.178z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/>
+            </svg>
+          </button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+    {% endfor %}
+
+    <div class="flex justify-end gap-3 pb-4">
+      <a href="/" class="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50 transition-colors">
+        Cancel
+      </a>
+      <button type="submit"
+        class="rounded-lg bg-indigo-600 hover:bg-indigo-700 px-5 py-2.5 text-sm font-semibold text-white transition-colors">
+        Save all settings
+      </button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function testConn(url, btn) {
+  const origText = btn.textContent;
+  btn.textContent = 'Testing…';
+  btn.disabled = true;
+  try {
+    const r = await fetch(url, {method:'POST'});
+    const d = await r.json();
+    // Dispatch to the nearest result div in this section
+    btn.closest('[x-data]').dispatchEvent(new CustomEvent('test-result', {detail: d, bubbles: true}));
+    window.dispatchEvent(new CustomEvent('test-result', {detail: d}));
+  } catch(e) {
+    window.dispatchEvent(new CustomEvent('test-result', {detail:{ok:false,message:e.message}}));
+  }
+  btn.textContent = origText;
+  btn.disabled = false;
+}
+</script>
+{% endblock %}
