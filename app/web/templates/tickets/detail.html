@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block title %}{{ report.ticket_id }} — QA Report{% endblock %}
+
+{% block page_header %}
+<div class="border-b border-slate-200 bg-white px-6 py-4">
+  <div class="flex items-center gap-2 text-sm text-slate-500 mb-1">
+    <a href="/tickets" class="hover:text-slate-900">QA Reports</a>
+    <span>/</span>
+    <span class="text-slate-900 font-medium">{{ report.ticket_id }}</span>
+  </div>
+  <div class="flex items-center justify-between">
+    <h1 class="text-xl font-semibold text-slate-900">{{ report.ticket_id }} — QA Coverage Report</h1>
+    <div class="flex items-center gap-2">
+      {% if report.provider and report.provider != '—' %}
+      <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium
+        {% if report.provider == 'groq' %}bg-purple-100 text-purple-700{% else %}bg-blue-100 text-blue-700{% endif %}">
+        {{ report.provider }}
+      </span>
+      {% endif %}
+      {% if report.jira_pushed %}
+      <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
+        <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
+        </svg>
+        Pushed to Jira{% if report.jira_posted_to %} ({{ report.jira_posted_to }}){% endif %}
+      </span>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- Meta row -->
+<div class="flex flex-wrap gap-4 mb-6 text-sm text-slate-500">
+  {% if report.parent_ticket_id %}
+  <div class="flex items-center gap-1.5">
+    <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 3M21 7.5H7.5"/>
+    </svg>
+    Parent: <span class="font-medium text-slate-700">{{ report.parent_ticket_id }}</span>
+  </div>
+  {% endif %}
+  {% if report.duration_seconds %}
+  <div class="flex items-center gap-1.5">
+    <svg class="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    Generated in {{ "%.1f"|format(report.duration_seconds) }}s
+  </div>
+  {% endif %}
+  {% if report.created_at %}
+  <div>{{ report.created_at.strftime('%d %B %Y at %H:%M') }}</div>
+  {% endif %}
+</div>
+
+<!-- Report content -->
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-5xl">
+  {% if report.report_md %}
+  <div id="report-md" class="hidden">{{ report.report_md }}</div>
+  <div id="report-rendered" class="report-content"></div>
+  {% else %}
+  <p class="text-slate-400 text-sm">Report content not available.</p>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  const raw = document.getElementById('report-md');
+  const out = document.getElementById('report-rendered');
+  if (raw && out) {
+    out.innerHTML = marked.parse(raw.textContent || raw.innerText);
+  }
+</script>
+{% endblock %}

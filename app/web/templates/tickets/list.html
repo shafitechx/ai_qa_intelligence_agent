@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}QA Reports{% endblock %}
+
+{% block page_header %}
+<div class="border-b border-slate-200 bg-white px-6 py-4">
+  <div class="flex items-center justify-between">
+    <div>
+      <h1 class="text-xl font-semibold text-slate-900">QA Reports</h1>
+      <p class="text-sm text-slate-500 mt-0.5">All generated QA coverage reports</p>
+    </div>
+    <a href="/jira/analyze"
+      class="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2 text-sm font-medium text-white transition-colors">
+      <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>
+      </svg>
+      New Analysis
+    </a>
+  </div>
+</div>
+{% endblock %}
+
+{% block content %}
+<!-- Search -->
+<div class="mb-4">
+  <form method="get" action="/tickets">
+    <div class="relative max-w-sm">
+      <svg class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
+      </svg>
+      <input name="q" value="{{ q }}" type="text" placeholder="Search by ticket ID…"
+        class="w-full rounded-lg border border-slate-300 pl-9 pr-4 py-2 text-sm text-slate-900 placeholder-slate-400
+               focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition bg-white">
+    </div>
+  </form>
+</div>
+
+<!-- Table -->
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+  {% if reports %}
+  <table class="min-w-full divide-y divide-slate-100">
+    <thead>
+      <tr class="bg-slate-50">
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Ticket</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Parent</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Provider</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Jira</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Duration</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Generated</th>
+        <th class="px-5 py-3"></th>
+      </tr>
+    </thead>
+    <tbody class="divide-y divide-slate-50">
+      {% for r in reports %}
+      <tr class="hover:bg-slate-50 transition-colors">
+        <td class="px-5 py-3.5">
+          <span class="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-indigo-100 text-indigo-700">
+            {{ r.ticket_id }}
+          </span>
+        </td>
+        <td class="px-5 py-3.5 text-sm text-slate-500">{{ r.parent_ticket_id or '—' }}</td>
+        <td class="px-5 py-3.5">
+          {% if r.provider and r.provider != '—' %}
+          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+            {% if r.provider == 'groq' %}bg-purple-100 text-purple-700{% else %}bg-blue-100 text-blue-700{% endif %}">
+            {{ r.provider }}
+          </span>
+          {% else %}
+          <span class="text-slate-400 text-sm">—</span>
+          {% endif %}
+        </td>
+        <td class="px-5 py-3.5">
+          {% if r.jira_pushed %}
+          <span class="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+            <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
+            </svg>
+            Pushed{% if r.jira_posted_to %} → {{ r.jira_posted_to }}{% endif %}
+          </span>
+          {% else %}
+          <span class="text-xs text-slate-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-5 py-3.5 text-sm text-slate-500">
+          {{ "%.1fs"|format(r.duration_seconds) if r.duration_seconds else '—' }}
+        </td>
+        <td class="px-5 py-3.5 text-sm text-slate-500">
+          {{ r.created_at.strftime('%d %b %Y, %H:%M') if r.created_at else '—' }}
+        </td>
+        <td class="px-5 py-3.5 text-right">
+          <a href="/tickets/{{ r.id }}" class="text-sm font-medium text-indigo-600 hover:text-indigo-800">
+            View →
+          </a>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <div class="py-16 text-center">
+    <svg class="mx-auto h-10 w-10 text-slate-300 mb-3" fill="none" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M9 12h3.75M9 15h3.75M9 18h3.75m3 .75H18a2.25 2.25 0 002.25-2.25V6.108c0-1.135-.845-2.098-1.976-2.192a48.424 48.424 0 00-1.123-.08m-5.801 0c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 00.75-.75 2.25 2.25 0 00-.1-.664m-5.8 0A2.251 2.251 0 0113.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V19.5a2.25 2.25 0 002.25 2.25h.75"/>
+    </svg>
+    <p class="text-slate-500 font-medium">No reports found</p>
+    <p class="text-slate-400 text-sm mt-1">
+      {% if q %}No results for "{{ q }}"{% else %}Run your first analysis to see reports here{% endif %}
+    </p>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
