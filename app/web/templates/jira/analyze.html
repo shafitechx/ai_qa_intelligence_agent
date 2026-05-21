@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Run Analysis{% endblock %}
+
+{% block page_header %}
+<div class="border-b border-slate-200 bg-white px-6 py-4">
+  <h1 class="text-xl font-semibold text-slate-900">Run Analysis</h1>
+  <p class="text-sm text-slate-500 mt-0.5">Generate AI-powered QA coverage for a Jira ticket</p>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl">
+
+  <!-- Form -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-8 mb-6"
+       x-data="{loading:false}">
+    <form method="post" action="/jira/analyze" @submit="loading=true">
+
+      <div class="mb-5">
+        <label class="block text-sm font-semibold text-slate-700 mb-2" for="ticket_id">Jira Ticket ID</label>
+        <input id="ticket_id" name="ticket_id" type="text"
+          value="{{ last_ticket or '' }}"
+          placeholder="BT-9367  or  BLT-1043  or  NLTS-201"
+          required autofocus
+          class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm text-slate-900 placeholder-slate-400
+                 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition font-mono">
+        <p class="mt-1.5 text-xs text-slate-400">
+          Any Jira project key format works: BT-, BLT-, NLTS-, AIP-, etc.
+        </p>
+      </div>
+
+      <div class="flex items-center gap-3 mb-6 p-3 rounded-lg bg-slate-50 border border-slate-200">
+        <input type="checkbox" name="post_to_jira" id="post_to_jira" value="on" checked
+          class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+        <div>
+          <label for="post_to_jira" class="text-sm font-medium text-slate-700">Post report to Jira</label>
+          <p class="text-xs text-slate-400">Automatically adds the report as a Jira comment on the ticket (or parent if sub-task)</p>
+        </div>
+      </div>
+
+      <button type="submit" :disabled="loading"
+        class="w-full rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 px-6 py-3 text-sm font-semibold text-white transition-colors">
+        <span x-show="!loading" class="flex items-center justify-center gap-2">
+          <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z"/>
+          </svg>
+          Generate QA Coverage
+        </span>
+        <span x-show="loading" x-cloak class="flex items-center justify-center gap-2">
+          <svg class="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+          </svg>
+          Running pipeline… (10-20 seconds)
+        </span>
+      </button>
+    </form>
+  </div>
+
+  <!-- Error -->
+  {% if error %}
+  <div class="bg-red-50 border border-red-200 rounded-xl p-5 mb-6">
+    <p class="text-sm font-semibold text-red-800 mb-1">Analysis failed</p>
+    <p class="text-sm text-red-700 font-mono">{{ error }}</p>
+  </div>
+  {% endif %}
+
+  <!-- Result summary -->
+  {% if result %}
+  <div class="bg-white rounded-xl border border-emerald-200 shadow-sm overflow-hidden">
+    <div class="flex items-center gap-3 px-6 py-4 bg-emerald-50 border-b border-emerald-100">
+      <svg class="h-5 w-5 text-emerald-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+      </svg>
+      <div>
+        <p class="font-semibold text-emerald-800">Analysis complete — {{ result._ticket_id }}</p>
+        <p class="text-xs text-emerald-700">
+          Generated in {{ result._duration }}s
+          {% if result._pushed %}· Report posted to Jira{% endif %}
+        </p>
+      </div>
+    </div>
+
+    <div class="p-6 space-y-3">
+      {% set counts = [
+        ("Functional", result.functional_coverage|length),
+        ("Validation", result.validation_coverage|length),
+        ("UI", result.ui_coverage|length),
+        ("API", result.api_coverage|length),
+        ("Risks", result.risk_areas|length),
+        ("Missing", result.missing_validations|length),
+      ] %}
+      <div class="flex flex-wrap gap-2 mb-4">
+        {% for label, count in counts %}
+        {% if count %}
+        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">
+          {{ label }}: {{ count }}
+        </span>
+        {% endif %}
+        {% endfor %}
+      </div>
+
+      {% if result.feature_summary %}
+      <p class="text-sm text-slate-700"><span class="font-semibold">Summary:</span> {{ result.feature_summary[:300] }}{% if result.feature_summary|length > 300 %}…{% endif %}</p>
+      {% endif %}
+
+      {% if result.jira_comment_posted_to %}
+      <p class="text-sm text-emerald-700">
+        ✓ Report posted to Jira ticket <strong>{{ result.jira_comment_posted_to }}</strong>
+      </p>
+      {% endif %}
+    </div>
+
+    <div class="px-6 pb-5">
+      <a href="/tickets" class="text-sm font-medium text-indigo-600 hover:text-indigo-800">
+        View all reports →
+      </a>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- How it works -->
+  {% if not result and not error %}
+  <div class="bg-slate-50 rounded-xl border border-slate-200 p-6">
+    <h3 class="text-sm font-semibold text-slate-700 mb-3">How it works</h3>
+    <ol class="space-y-2 text-sm text-slate-500">
+      <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">1.</span> Fetches the ticket + parent context from Jira</li>
+      <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">2.</span> Searches GitHub code + Confluence docs via RAG (local Qdrant)</li>
+      <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">3.</span> Sends unified context to the LLM in one call</li>
+      <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">4.</span> Saves report to database and optionally posts to Jira</li>
+    </ol>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

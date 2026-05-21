@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block title %}Jira Webhooks{% endblock %}
+
+{% block page_header %}
+<div class="border-b border-slate-200 bg-white px-6 py-4">
+  <h1 class="text-xl font-semibold text-slate-900">Jira Webhooks</h1>
+  <p class="text-sm text-slate-500 mt-0.5">Automatic QA generation triggered by Jira status changes</p>
+</div>
+{% endblock %}
+
+{% block content %}
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+
+  <!-- Config + Setup -->
+  <div class="space-y-4">
+
+    <!-- Webhook URL -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+      <h2 class="font-semibold text-slate-900 mb-1">Webhook Endpoint</h2>
+      <p class="text-xs text-slate-500 mb-3">Configure this URL in your Jira project webhook settings</p>
+      <div class="flex items-center gap-2">
+        <code class="flex-1 bg-slate-100 rounded-lg px-3 py-2 text-xs text-slate-700 font-mono break-all">
+          {{ base_url }}/webhooks/jira
+        </code>
+        <button onclick="navigator.clipboard.writeText('{{ base_url }}/webhooks/jira')"
+          class="shrink-0 rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-600 hover:bg-slate-50 transition-colors">
+          Copy
+        </button>
+      </div>
+      <div class="mt-3 flex items-center gap-2">
+        {% if webhook_secret_set %}
+        <span class="inline-flex items-center gap-1 text-xs text-emerald-600">
+          <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z"/>
+          </svg>
+          Signature verification enabled
+        </span>
+        {% else %}
+        <span class="text-xs text-amber-600">⚠ No webhook secret set — any request will be accepted</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Jira setup guide -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+      <h2 class="font-semibold text-slate-900 mb-3">Setup Guide</h2>
+      <ol class="space-y-2.5 text-sm text-slate-600">
+        <li class="flex gap-2">
+          <span class="shrink-0 font-semibold text-indigo-600">1.</span>
+          Go to <strong>Jira → Project Settings → Automation</strong> (or use Jira System Webhooks)
+        </li>
+        <li class="flex gap-2">
+          <span class="shrink-0 font-semibold text-indigo-600">2.</span>
+          Create a new webhook pointing to the endpoint URL above
+        </li>
+        <li class="flex gap-2">
+          <span class="shrink-0 font-semibold text-indigo-600">3.</span>
+          Select event: <strong>Issue Updated</strong>
+        </li>
+        <li class="flex gap-2">
+          <span class="shrink-0 font-semibold text-indigo-600">4.</span>
+          Filter by JQL: <code class="text-xs bg-slate-100 px-1 py-0.5 rounded">status changed to "Ready For QA"</code>
+        </li>
+        <li class="flex gap-2">
+          <span class="shrink-0 font-semibold text-indigo-600">5.</span>
+          Set the trigger statuses below and save
+        </li>
+      </ol>
+      <div class="mt-4 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-700">
+        <strong>Note:</strong> This server must be publicly reachable from Jira Cloud.
+        Use <a href="https://ngrok.com" target="_blank" class="underline">ngrok</a> for local testing:
+        <code class="block mt-1 text-amber-800 font-mono">ngrok http {{ base_url.split(':')[-1] }}</code>
+      </div>
+    </div>
+
+    <!-- Config form -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+      <h2 class="font-semibold text-slate-900 mb-4">Configuration</h2>
+      <form method="post" action="/jira/webhooks/config">
+        <div class="mb-4">
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">Trigger Statuses</label>
+          <input name="trigger_statuses" type="text" value="{{ trigger_statuses }}"
+            placeholder="Ready For QA, QA Review, Development Complete"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900
+                   focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition">
+          <p class="mt-1 text-xs text-slate-400">Comma-separated Jira status names that trigger analysis</p>
+        </div>
+        <div class="mb-4">
+          <label class="block text-sm font-medium text-slate-700 mb-1.5">Webhook Secret</label>
+          <input name="webhook_secret" type="password" placeholder="Leave empty to keep current"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900
+                   focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition">
+          <p class="mt-1 text-xs text-slate-400">Used to verify requests come from Jira (HMAC-SHA256)</p>
+        </div>
+        <button type="submit"
+          class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 px-4 py-2.5 text-sm font-semibold text-white transition-colors">
+          Save configuration
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Events log -->
+  <div class="xl:col-span-2">
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+        <h2 class="font-semibold text-slate-900">Webhook Events</h2>
+        <span class="text-xs text-slate-400">Last 50 events</span>
+      </div>
+
+      {% if events %}
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-100">
+          <thead>
+            <tr class="bg-slate-50/50">
+              <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Ticket</th>
+              <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Event</th>
+              <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Status</th>
+              <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Processed</th>
+              <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Received</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-50">
+            {% for ev in events %}
+            <tr class="hover:bg-slate-50 transition-colors">
+              <td class="px-5 py-3">
+                <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-100 text-indigo-700">
+                  {{ ev.ticket_id }}
+                </span>
+              </td>
+              <td class="px-5 py-3 text-xs text-slate-500 font-mono">{{ ev.event_type or '—' }}</td>
+              <td class="px-5 py-3 text-sm text-slate-700">{{ ev.ticket_status or '—' }}</td>
+              <td class="px-5 py-3">
+                {% if ev.processed %}
+                <span class="text-xs text-emerald-600 font-medium">✓ Yes</span>
+                {% elif ev.processing_error %}
+                <span class="text-xs text-red-600 font-medium" title="{{ ev.processing_error }}">✗ Failed</span>
+                {% else %}
+                <span class="text-xs text-slate-400">Pending</span>
+                {% endif %}
+              </td>
+              <td class="px-5 py-3 text-xs text-slate-400">
+                {{ ev.created_at.strftime('%d %b %H:%M:%S') if ev.created_at else '—' }}
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="py-16 text-center">
+        <svg class="mx-auto h-10 w-10 text-slate-300 mb-3" fill="none" viewBox="0 0 24 24" stroke-width="1" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244"/>
+        </svg>
+        <p class="text-slate-500 font-medium">No webhook events yet</p>
+        <p class="text-slate-400 text-sm mt-1">Events appear here when Jira sends status-change notifications</p>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}
