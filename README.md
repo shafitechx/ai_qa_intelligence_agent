@@ -41,37 +41,37 @@ Missing: No test for disabling the last active admin — potential full tenant l
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    run_qa.py  /  POST /qa/analyze            │
+│                    run_qa.py  /  POST /qa/analyze           │
 └──────────────────────────┬──────────────────────────────────┘
                            │
           ┌────────────────▼─────────────────┐
-          │         Step 1: Jira Fetch        │
-          │  ticket + parent + AC + comments  │
+          │         Step 1: Jira Fetch       │
+          │  ticket + parent + AC + comments │
           └────────────────┬─────────────────┘
                            │
           ┌────────────────▼─────────────────┐
-          │         Step 2: RAG Retrieval     │
-          │  fastembed query → Qdrant search  │
-          │  5 collections × top-8 chunks     │
+          │         Step 2: RAG Retrieval    │
+          │  fastembed query → Qdrant search │
+          │  5 collections × top-8 chunks    │
           └────────────────┬─────────────────┘
                            │
           ┌────────────────▼─────────────────┐
-          │      Step 3: Context Builder      │
-          │  GitHub code + Confluence docs +  │
-          │  ticket fields + parent AC        │
+          │      Step 3: Context Builder     │
+          │  GitHub code + Confluence docs + │
+          │  ticket fields + parent AC       │
           └────────────────┬─────────────────┘
                            │
           ┌────────────────▼─────────────────┐
-          │      Step 4: ONE LLM Call         │
-          │  Claude Sonnet 4.6 (primary)      │
-          │  Groq LLaMA 3.3-70B (free alt)    │
+          │      Step 4: ONE LLM Call        │
+          │  Claude Sonnet 4.6 (primary)     │
+          │  Groq LLaMA 3.3-70B (free alt)   │
           └────────────────┬─────────────────┘
                            │
           ┌────────────────▼─────────────────┐
-          │    Step 5: Format + Publish       │
-          │  Markdown → docs/qa_reports/      │
-          │  ADF JSON → Jira comment          │
-          │  (parent ticket if sub-task)      │
+          │    Step 5: Format + Publish      │
+          │  Markdown → docs/qa_reports/     │
+          │  ADF JSON → Jira comment         │
+          │  (parent ticket if sub-task)     │
           └──────────────────────────────────┘
 ```
 
