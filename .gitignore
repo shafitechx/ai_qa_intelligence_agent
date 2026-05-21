@@ -16,8 +16,10 @@ build/
 venv/
 
 # ── Local data (never commit) ─────────────────────────────────
-repos/              # cloned GitHub repos — rebuilt by index_github.py
-qdrant_storage/     # local Qdrant vector DB — rebuilt by indexers
+# cloned GitHub repos — rebuilt by index_github.py
+repos/
+# local Qdrant vector DB — rebuilt by indexers
+qdrant_storage/
 logs/
 
 # ── OS ────────────────────────────────────────────────────────
