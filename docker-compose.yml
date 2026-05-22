@@ -5,20 +5,20 @@ services:
     build: .
     container_name: qa_app
     restart: unless-stopped
-    ports:
-      - "8001:8000"
+    network_mode: host          # binds directly to WSL2 network — accessible from Windows
     env_file:
       - .env
     environment:
-      # Override service URLs to use container names (not localhost)
-      QDRANT_URL: http://qdrant:6333
+      # Use localhost + host-mapped ports (host network mode, no container DNS)
+      APP_PORT: "8083"
+      QDRANT_URL: http://localhost:6333
       QDRANT_PATH: ""
-      POSTGRES_URL: postgresql+asyncpg://postgres:password@postgres:5432/qa_intelligence
-      REDIS_URL: redis://redis:6379/0
+      POSTGRES_URL: postgresql+asyncpg://postgres:password@localhost:5433/qa_intelligence
+      REDIS_URL: redis://localhost:6380/0
     volumes:
-      - ./docs/qa_reports:/app/docs/qa_reports   # QA report output — visible on host
-      - ./repos:/app/repos                        # GitHub clones — reused across restarts
-      - ./qdrant_storage:/app/qdrant_storage      # unused in server mode, kept for safety
+      - ./docs/qa_reports:/app/docs/qa_reports
+      - ./repos:/app/repos
+      - ./qdrant_storage:/app/qdrant_storage
     depends_on:
       postgres:
         condition: service_healthy

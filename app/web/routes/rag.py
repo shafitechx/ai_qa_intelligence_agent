@@ -13,7 +13,7 @@ router = APIRouter()
 _COLLECTIONS = ["github_backend", "github_frontend", "confluence_docs", "qa_docs", "jira_history"]
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("", response_class=HTMLResponse)
 async def rag_page(request: Request) -> HTMLResponse:
     repos: list[dict] = []
     recent_jobs: list[dict] = []

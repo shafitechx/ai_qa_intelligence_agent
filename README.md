@@ -41,37 +41,25 @@ Missing: No test for disabling the last active admin — potential full tenant l
 
 ### Prerequisites
 
-- Python 3.11+
+- Docker Desktop with WSL2 integration enabled
 - A Jira Cloud workspace with API token
 - GitHub PAT with `repo:read` scope
 - One of: Groq API key (free) or Anthropic API key
 
-### 1. Clone and install
+### 1. Clone
 
 ```bash
 git clone https://github.com/your-org/ai-qa-intelligence-agent.git
 cd ai-qa-intelligence-agent
-python -m venv .venv
-
-# Windows
-.venv\Scripts\activate
-# macOS / Linux
-source .venv/bin/activate
-
-pip install fastapi uvicorn jinja2 python-multipart aiofiles \
-            sqlalchemy[asyncio] asyncpg python-dotenv pydantic-settings \
-            structlog httpx qdrant-client fastembed gitpython \
-            atlassian-python-api anthropic groq
 ```
 
 ### 2. Configure environment
 
 ```bash
-copy .env.example .env        # Windows
-cp .env.example .env          # macOS / Linux
+cp .env.example .env
 ```
 
-Fill in `.env` with your credentials — the minimum set to get started:
+Fill in `.env` — minimum required:
 
 ```env
 # LLM — pick one (Groq is free)
@@ -89,21 +77,57 @@ CONFLUENCE_URL=https://your-org.atlassian.net/wiki
 # GitHub
 GITHUB_PAT=ghp_...
 
-# Qdrant local file mode (no Docker needed)
-QDRANT_PATH=./qdrant_storage
-
 # Web dashboard login
 ADMIN_PASSWORD=change-me-secure-password
 SECRET_KEY=change-me-in-production   # python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-### 3. Start the web dashboard
+### 3. Start the full stack
 
+**From WSL (recommended):**
 ```bash
-uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+bash start.sh
 ```
 
-Open **http://localhost:8000** in your browser and log in with the `ADMIN_PASSWORD` you set.
+**From Windows PowerShell:**
+```powershell
+.\start_services.ps1
+```
+
+Both commands build the Docker image, start all services, wait for health checks, and print the access URL.
+
+> First run takes 3–5 minutes (Docker image build + pip install). Subsequent starts take ~15 seconds.
+
+### 4. Open in browser
+
+The startup script prints your WSL IP. Open:
+
+```
+http://<WSL-IP>:8083
+```
+
+Log in with the `ADMIN_PASSWORD` you set in `.env`.
+
+> **Why WSL IP?** Docker containers run in WSL2. The `localhost` portproxy is unreliable on Windows for containers using host networking. Your WSL IP (e.g. `172.24.x.x`) is always reachable from Windows.
+
+### Port map
+
+| Service  | Host port | Notes |
+|----------|-----------|-------|
+| App      | 8083      | Web dashboard + API |
+| Postgres | 5433      | Maps to container 5432 |
+| Qdrant   | 6333      | Dashboard: http://localhost:6333/dashboard |
+| Redis    | 6380      | Maps to container 6379 |
+
+### Useful commands
+
+```bash
+docker logs qa_app -f          # live app logs
+docker compose ps              # check container status
+docker compose down            # stop all
+docker compose down -v         # stop + wipe all data volumes
+curl http://localhost:8083/health   # health check (all services)
+```
 
 ### 4. Index your knowledge base (from the UI)
 
@@ -315,9 +339,10 @@ Source code is **never** split by random token windows. It is chunked semantical
 ai_qa_intelligence_agent/
 │
 ├── run_qa.py                        # CLI entry point
-├── start_services.ps1               # Start Postgres + Qdrant + Redis (Docker)
+├── start.sh                         # One-command startup (WSL/Linux)
+├── start_services.ps1               # One-command startup (Windows PowerShell — calls start.sh via WSL)
 ├── stop_services.ps1                # Stop all services
-├── docker-compose.yml               # Infrastructure services
+├── docker-compose.yml               # Full stack: app + postgres + qdrant + redis
 │
 ├── app/
 │   ├── config.py                    # All settings (reads .env)
@@ -397,14 +422,36 @@ ai_qa_intelligence_agent/
 
 ---
 
-## Docker Infrastructure (optional)
+## Docker Setup
 
-Only needed if you want Qdrant server mode, PostgreSQL, or Redis. The CLI and web dashboard work without Docker — Qdrant runs in local file mode by default.
+The project runs fully in Docker. One command starts the complete stack.
 
-```powershell
-.\start_services.ps1              # start Postgres + Qdrant + Redis
-.\stop_services.ps1               # stop all
-.\stop_services.ps1 -Clean        # stop + wipe volumes
+```bash
+# WSL
+bash start.sh
+
+# Windows PowerShell
+.\start_services.ps1
+
+# Stop
+docker compose down
+
+# Stop + wipe all data (Postgres, Qdrant, Redis volumes)
+docker compose down -v
+```
+
+**Logs:**
+```bash
+docker logs qa_app -f           # app logs (structured JSON)
+docker logs qa_postgres         # postgres
+docker logs qa_qdrant           # qdrant
+docker logs qa_redis            # redis
+```
+
+**Health check:**
+```bash
+curl http://localhost:8083/health
+# {"status":"ok","checks":{"app":"ok","postgres":"ok","qdrant":"ok","redis":"ok"}}
 ```
 
 ---
@@ -493,10 +540,11 @@ See [`.env.example`](.env.example) for the full reference. All variables can als
 
 1. Fork the repo
 2. Copy `.env.example` to `.env` and fill in credentials
-3. Run `uvicorn app.main:app --reload` and open `http://localhost:8000`
-4. Index at least one GitHub repo from the Knowledge Base page
-5. Test with a ticket ID in Run Analysis
-6. Open a PR
+3. Run `bash start.sh` (WSL) or `.\start_services.ps1` (Windows)
+4. Open `http://<WSL-IP>:8083` and log in
+5. Index at least one GitHub repo from the Knowledge Base page
+6. Test with a ticket ID in Run Analysis
+7. Open a PR
 
 ---
 

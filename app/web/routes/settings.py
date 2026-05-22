@@ -47,7 +47,7 @@ def _mask(val: str) -> str:
     return val[:4] + "•" * (len(val) - 8) + val[-4:]
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("", response_class=HTMLResponse)
 async def settings_page(request: Request) -> HTMLResponse:
     env_vals = _read_env()
     sections: dict[str, list[dict]] = {}

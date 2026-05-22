@@ -1,8 +1,10 @@
+import time
+import traceback
 import structlog
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
 from app.config import settings
 from app.api.routes import router as api_router
@@ -14,6 +16,7 @@ app = FastAPI(
     title="AI QA Intelligence Agent",
     description="Organizational Knowledge-Aware QA Intelligence Platform",
     version="0.2.0",
+    redirect_slashes=False,
 )
 
 app.add_middleware(
@@ -23,7 +26,33 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# ── Auth middleware — protects all web routes ─────────────────────────────────
+
+# ── Request logging middleware ────────────────────────────────────────────────
+@app.middleware("http")
+async def log_requests(request: Request, call_next):
+    t0 = time.time()
+    try:
+        response = await call_next(request)
+        log.info(
+            "http.request",
+            method=request.method,
+            path=request.url.path,
+            status=response.status_code,
+            ms=round((time.time() - t0) * 1000),
+        )
+        return response
+    except Exception as exc:
+        log.error(
+            "http.unhandled_exception",
+            method=request.method,
+            path=request.url.path,
+            error=str(exc),
+            traceback=traceback.format_exc(),
+        )
+        return JSONResponse(status_code=500, content={"detail": str(exc)})
+
+
+# ── Auth middleware ───────────────────────────────────────────────────────────
 _PUBLIC_PATHS = {"/login", "/logout", "/health", "/docs", "/openapi.json", "/redoc"}
 _PUBLIC_PREFIXES = ("/webhooks/", "/qa/", "/static/")
 
@@ -39,10 +68,21 @@ async def auth_middleware(request: Request, call_next):
     return await call_next(request)
 
 
-# ── API routes (programmatic / CLI / webhook) ─────────────────────────────────
+# ── Global exception handler ──────────────────────────────────────────────────
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    log.error(
+        "unhandled_exception",
+        path=request.url.path,
+        error=str(exc),
+        traceback=traceback.format_exc(),
+    )
+    return JSONResponse(status_code=500, content={"detail": str(exc)})
+
+
+# ── Routes ────────────────────────────────────────────────────────────────────
 app.include_router(api_router)
 
-# ── Web routes (HTML dashboard) ───────────────────────────────────────────────
 from app.web.routes import auth, dashboard, tickets
 from app.web.routes import settings as settings_routes
 from app.web.routes import rag, jira_config
@@ -55,16 +95,75 @@ app.include_router(rag.router, prefix="/rag")
 app.include_router(jira_config.router, prefix="/jira")
 
 
+# ── Startup ───────────────────────────────────────────────────────────────────
 @app.on_event("startup")
 async def startup() -> None:
-    log.info("qa_intelligence_agent.startup", env=settings.app_env, port=settings.app_port)
-    from app.db.session import init_db
-    await init_db()
+    log.info("startup.begin", port=settings.app_port, env=settings.app_env)
+
+    # Database
+    try:
+        from app.db.session import init_db
+        await init_db()
+        log.info("startup.db", status="ok")
+    except Exception as exc:
+        log.error("startup.db", status="failed", error=str(exc))
+
+    # Qdrant
+    try:
+        from app.rag.qdrant_factory import make_qdrant_client
+        client = make_qdrant_client()
+        collections = await client.get_collections()
+        await client.close()
+        log.info("startup.qdrant", status="ok", collections=len(collections.collections))
+    except Exception as exc:
+        log.warning("startup.qdrant", status="unreachable", error=str(exc))
+
+    # Redis
+    try:
+        import redis.asyncio as aioredis
+        r = aioredis.from_url(settings.redis_url)
+        await r.ping()
+        await r.aclose()
+        log.info("startup.redis", status="ok")
+    except Exception as exc:
+        log.warning("startup.redis", status="unreachable", error=str(exc))
+
+    log.info("startup.complete", url=f"http://0.0.0.0:{settings.app_port}")
 
 
+# ── Health ────────────────────────────────────────────────────────────────────
 @app.get("/health")
 async def health() -> dict:
-    return {"status": "ok", "version": "0.2.0"}
+    checks: dict = {"app": "ok"}
+
+    try:
+        from app.db.session import AsyncSessionLocal
+        async with AsyncSessionLocal() as db:
+            await db.execute(__import__("sqlalchemy").text("SELECT 1"))
+        checks["postgres"] = "ok"
+    except Exception as exc:
+        checks["postgres"] = f"error: {exc}"
+
+    try:
+        from app.rag.qdrant_factory import make_qdrant_client
+        client = make_qdrant_client()
+        await client.get_collections()
+        await client.close()
+        checks["qdrant"] = "ok"
+    except Exception as exc:
+        checks["qdrant"] = f"error: {exc}"
+
+    try:
+        import redis.asyncio as aioredis
+        r = aioredis.from_url(settings.redis_url)
+        await r.ping()
+        await r.aclose()
+        checks["redis"] = "ok"
+    except Exception as exc:
+        checks["redis"] = f"error: {exc}"
+
+    status = "ok" if all(v == "ok" for v in checks.values()) else "degraded"
+    return {"status": status, "checks": checks, "version": "0.2.0"}
 
 
 if __name__ == "__main__":
