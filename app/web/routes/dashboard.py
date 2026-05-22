@@ -11,7 +11,14 @@ router = APIRouter()
 
 @router.get("/", response_class=HTMLResponse)
 async def dashboard(request: Request) -> HTMLResponse:
-    stats = {"total_reports": 0, "reports_today": 0, "jira_pushed": 0, "webhook_events": 0}
+    stats = {
+        "total_reports": 0,
+        "reports_today": 0,
+        "jira_pushed": 0,
+        "webhook_events": 0,
+        "total_cost_usd": 0.0,
+        "total_tokens": 0,
+    }
     recent_reports: list[dict] = []
 
     try:
@@ -37,6 +44,17 @@ async def dashboard(request: Request) -> HTMLResponse:
             r = await db.execute(select(func.count()).select_from(WebhookEvent))
             stats["webhook_events"] = r.scalar() or 0
 
+            r = await db.execute(select(func.coalesce(func.sum(QAReport.cost_usd), 0.0)))
+            stats["total_cost_usd"] = round(float(r.scalar() or 0.0), 4)
+
+            r = await db.execute(
+                select(
+                    func.coalesce(func.sum(QAReport.input_tokens), 0)
+                    + func.coalesce(func.sum(QAReport.output_tokens), 0)
+                )
+            )
+            stats["total_tokens"] = int(r.scalar() or 0)
+
             r = await db.execute(
                 select(QAReport).order_by(QAReport.created_at.desc()).limit(8)
             )
@@ -56,13 +74,16 @@ async def dashboard(request: Request) -> HTMLResponse:
 
 def _report_to_dict(row) -> dict:
     return {
-        "id": row.id,
-        "ticket_id": row.ticket_id,
-        "parent_ticket_id": row.parent_ticket_id,
-        "provider": row.provider,
-        "jira_pushed": row.jira_pushed,
-        "created_at": row.created_at,
-        "duration_seconds": row.duration_seconds,
+        "id":              row.id,
+        "ticket_id":       row.ticket_id,
+        "parent_ticket_id":row.parent_ticket_id,
+        "provider":        row.provider,
+        "jira_pushed":     row.jira_pushed,
+        "created_at":      row.created_at,
+        "duration_seconds":row.duration_seconds,
+        "input_tokens":    row.input_tokens,
+        "output_tokens":   row.output_tokens,
+        "cost_usd":        row.cost_usd,
     }
 
 
@@ -75,12 +96,15 @@ def _scan_md_files() -> list[dict]:
     for f in files[:8]:
         tid = f.stem.replace("_qa_coverage", "")
         result.append({
-            "id": tid,
-            "ticket_id": tid,
+            "id":               tid,
+            "ticket_id":        tid,
             "parent_ticket_id": None,
-            "provider": "—",
-            "jira_pushed": False,
-            "created_at": datetime.fromtimestamp(f.stat().st_mtime),
+            "provider":         "—",
+            "jira_pushed":      False,
+            "created_at":       datetime.fromtimestamp(f.stat().st_mtime),
             "duration_seconds": None,
+            "input_tokens":     None,
+            "output_tokens":    None,
+            "cost_usd":         None,
         })
     return result

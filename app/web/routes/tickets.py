@@ -10,7 +10,7 @@ from app.web.templates_config import render
 router = APIRouter()
 
 
-@router.get("/", response_class=HTMLResponse)
+@router.get("", response_class=HTMLResponse)
 async def tickets_list(request: Request, q: str = "") -> HTMLResponse:
     reports: list[dict] = []
 
@@ -57,14 +57,17 @@ async def ticket_detail(request: Request, report_id: str) -> HTMLResponse:
         md_path = Path("docs/qa_reports") / f"{report_id}_qa_coverage.md"
         if md_path.exists():
             report = {
-                "id": report_id,
-                "ticket_id": report_id,
+                "id":               report_id,
+                "ticket_id":        report_id,
                 "parent_ticket_id": None,
-                "provider": "—",
-                "jira_pushed": False,
-                "created_at": datetime.fromtimestamp(md_path.stat().st_mtime),
+                "provider":         "—",
+                "jira_pushed":      False,
+                "created_at":       datetime.fromtimestamp(md_path.stat().st_mtime),
                 "duration_seconds": None,
-                "report_md": md_path.read_text(encoding="utf-8"),
+                "input_tokens":     None,
+                "output_tokens":    None,
+                "cost_usd":         None,
+                "report_md":        md_path.read_text(encoding="utf-8"),
             }
 
     if not report:
@@ -75,14 +78,17 @@ async def ticket_detail(request: Request, report_id: str) -> HTMLResponse:
 
 def _report_to_dict(row, include_md: bool = False) -> dict:
     d = {
-        "id": row.id,
-        "ticket_id": row.ticket_id,
+        "id":               row.id,
+        "ticket_id":        row.ticket_id,
         "parent_ticket_id": row.parent_ticket_id,
-        "provider": row.provider,
-        "jira_pushed": row.jira_pushed,
-        "jira_posted_to": row.jira_posted_to,
-        "created_at": row.created_at,
+        "provider":         row.provider,
+        "jira_pushed":      row.jira_pushed,
+        "jira_posted_to":   row.jira_posted_to,
+        "created_at":       row.created_at,
         "duration_seconds": row.duration_seconds,
+        "input_tokens":     row.input_tokens,
+        "output_tokens":    row.output_tokens,
+        "cost_usd":         row.cost_usd,
     }
     if include_md:
         d["report_md"] = row.report_md or ""
@@ -100,13 +106,16 @@ def _scan_md_files(q: str = "") -> list[dict]:
         if q and q.lower() not in tid.lower():
             continue
         result.append({
-            "id": tid,
-            "ticket_id": tid,
+            "id":               tid,
+            "ticket_id":        tid,
             "parent_ticket_id": None,
-            "provider": "—",
-            "jira_pushed": False,
-            "jira_posted_to": None,
-            "created_at": datetime.fromtimestamp(f.stat().st_mtime),
+            "provider":         "—",
+            "jira_pushed":      False,
+            "jira_posted_to":   None,
+            "created_at":       datetime.fromtimestamp(f.stat().st_mtime),
             "duration_seconds": None,
+            "input_tokens":     None,
+            "output_tokens":    None,
+            "cost_usd":         None,
         })
     return result

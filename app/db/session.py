@@ -19,6 +19,13 @@ async def init_db() -> None:
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # Add new columns to existing tables without losing data
+            for stmt in [
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS input_tokens INTEGER",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS output_tokens INTEGER",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION",
+            ]:
+                await conn.execute(__import__("sqlalchemy").text(stmt))
         log.info("db.initialized")
     except Exception as exc:
         log.warning("db.init_failed", error=str(exc))

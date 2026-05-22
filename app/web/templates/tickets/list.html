@@ -43,6 +43,8 @@
         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Ticket</th>
         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Parent</th>
         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Provider</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Tokens</th>
+        <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Cost</th>
         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Jira</th>
         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Duration</th>
         <th class="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide text-slate-500">Generated</th>
@@ -66,6 +68,26 @@
           </span>
           {% else %}
           <span class="text-slate-400 text-sm">—</span>
+          {% endif %}
+        </td>
+        <td class="px-5 py-3.5 text-sm text-slate-500">
+          {% if r.input_tokens is not none and r.output_tokens is not none %}
+          <span title="{{ r.input_tokens }} in / {{ r.output_tokens }} out">
+            {{ ((r.input_tokens + r.output_tokens) / 1000) | round(1) }}K
+          </span>
+          {% else %}
+          <span class="text-slate-400">—</span>
+          {% endif %}
+        </td>
+        <td class="px-5 py-3.5 text-sm">
+          {% if r.cost_usd is not none %}
+            {% if r.cost_usd == 0.0 %}
+            <span class="text-emerald-600 font-medium">Free</span>
+            {% else %}
+            <span class="text-rose-600 font-medium">${{ "%.4f"|format(r.cost_usd) }}</span>
+            {% endif %}
+          {% else %}
+          <span class="text-slate-400">—</span>
           {% endif %}
         </td>
         <td class="px-5 py-3.5">

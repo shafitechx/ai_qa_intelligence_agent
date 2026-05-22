@@ -23,6 +23,9 @@ class QAReport(Base):
     jira_comment_id: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
     jira_posted_to: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     duration_seconds: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    input_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    cost_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

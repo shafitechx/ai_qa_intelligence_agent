@@ -58,12 +58,19 @@ class QAIntelligenceAgent:
         )
 
         # Step 4 — Generate QA intelligence (ONE LLM call)
-        result = await _get_qa_engine().generate(ai_context)
+        result, usage = await _get_qa_engine().generate(ai_context)
         duration = round(time.time() - t0, 1)
-        log.info("qa_agent.analyze.complete", ticket=ticket_id, duration=duration)
+        log.info(
+            "qa_agent.analyze.complete",
+            ticket=ticket_id,
+            duration=duration,
+            input_tokens=usage["input_tokens"],
+            output_tokens=usage["output_tokens"],
+            cost_usd=usage["cost_usd"],
+        )
 
         # Step 5 — Persist report to database
-        await self._save_to_db(ticket_id, result, ticket_data, duration)
+        await self._save_to_db(ticket_id, result, ticket_data, duration, usage)
 
         # Step 6 — Optionally post back to Jira
         if post_to_jira:
@@ -79,12 +86,11 @@ class QAIntelligenceAgent:
         return result
 
     async def _save_to_db(
-        self, ticket_id: str, result: dict, ticket_data: dict, duration: float
+        self, ticket_id: str, result: dict, ticket_data: dict, duration: float, usage: dict
     ) -> None:
         try:
             from app.db.session import AsyncSessionLocal
             from app.db.models import QAReport
-            from app.qa_engine.engine import _active_provider
             from app.qa_engine.formatter import format_qa_markdown
 
             parent = ticket_data.get("parent")
@@ -94,12 +100,21 @@ class QAIntelligenceAgent:
                     parent_ticket_id=parent["id"] if parent else None,
                     report_md=format_qa_markdown(ticket_id, ticket_data, result),
                     report_json=result,
-                    provider=_active_provider(),
+                    provider=usage.get("provider", ""),
                     duration_seconds=duration,
+                    input_tokens=usage.get("input_tokens"),
+                    output_tokens=usage.get("output_tokens"),
+                    cost_usd=usage.get("cost_usd"),
                 )
                 db.add(report)
                 await db.commit()
-            log.info("qa_agent.report.saved", ticket=ticket_id)
+            log.info(
+                "qa_agent.report.saved",
+                ticket=ticket_id,
+                input_tokens=usage.get("input_tokens"),
+                output_tokens=usage.get("output_tokens"),
+                cost_usd=usage.get("cost_usd"),
+            )
         except Exception as exc:
             log.warning("qa_agent.report.db_save_failed", ticket=ticket_id, error=str(exc))
 
