@@ -1,14 +1,34 @@
 """
 Formats QA results for two targets:
-  format_qa_comment()  — Jira wiki markup  (posted as ticket comment)
-  format_qa_markdown() — GitHub-flavoured Markdown (saved to docs/qa_reports/)
+  format_qa_adf()      — Jira ADF (API v3) — posted as ticket comment
+  format_qa_markdown() — GitHub-flavoured Markdown — saved to docs/qa_reports/
 """
 import datetime
 
 
-# ── Jira ADF (Atlassian Document Format) — API v3 ────────────────────────────
-# ADF is Jira Cloud's native structured format.
-# Never conflicts with Checklist or other plugins (no wiki text parsing involved).
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _fa(result: dict) -> dict:
+    """Return feature_analysis sub-dict safely."""
+    return result.get("feature_analysis") or {}
+
+
+def _pd(result: dict) -> dict:
+    """Return priority_distribution sub-dict safely."""
+    return _fa(result).get("priority_distribution") or {}
+
+
+def _dr(result: dict) -> dict:
+    """Return deployment_readiness sub-dict safely."""
+    return result.get("deployment_readiness") or {}
+
+
+def _sr(result: dict) -> dict:
+    """Return self_review sub-dict safely."""
+    return result.get("self_review") or {}
+
+
+# ── Jira ADF (Atlassian Document Format) ─────────────────────────────────────
 
 def format_qa_adf(
     result: dict,
@@ -17,19 +37,13 @@ def format_qa_adf(
 ) -> dict:
     """Build an ADF document for posting via Jira REST API v3."""
 
-    # ── ADF node helpers ──────────────────────────────────────────────────────
-
     def _text(content: str, bold: bool = False, italic: bool = False, url: str | None = None) -> dict:
         node: dict = {"type": "text", "text": content}
         marks = []
-        if bold:
-            marks.append({"type": "strong"})
-        if italic:
-            marks.append({"type": "em"})
-        if url:
-            marks.append({"type": "link", "attrs": {"href": url}})
-        if marks:
-            node["marks"] = marks
+        if bold:   marks.append({"type": "strong"})
+        if italic: marks.append({"type": "em"})
+        if url:    marks.append({"type": "link", "attrs": {"href": url}})
+        if marks:  node["marks"] = marks
         return node
 
     def _para(*inline) -> dict:
@@ -39,20 +53,16 @@ def format_qa_adf(
         return {"type": "heading", "attrs": {"level": level}, "content": [_text(label)]}
 
     def _bullet_list(items: list) -> dict:
-        list_items = []
-        for item in items:
-            raw = item.get("risk", str(item)) if isinstance(item, dict) else str(item)
-            list_items.append({
-                "type": "listItem",
-                "content": [_para(_text(raw))],
-            })
-        return {"type": "bulletList", "content": list_items}
-
-    # ── Build document ────────────────────────────────────────────────────────
+        return {
+            "type": "bulletList",
+            "content": [
+                {"type": "listItem", "content": [_para(_text(str(i)))]}
+                for i in items if i
+            ],
+        }
 
     doc_content: list[dict] = []
 
-    # Child ticket reference with clickable link
     if child_ticket_id and child_ticket_url:
         doc_content.append(_para(
             _text("Child ticket reference: "),
@@ -61,73 +71,61 @@ def format_qa_adf(
 
     doc_content.append(_heading(2, "AI QA Intelligence Report"))
 
-    feature_summary = result.get("feature_summary", "")
-    if feature_summary:
+    fa = _fa(result)
+    if fa.get("feature_type"):
+        pd = _pd(result)
         doc_content.append(_para(
-            _text("Feature Summary: ", bold=True),
-            _text(feature_summary),
+            _text(f"Type: {fa['feature_type']}  |  Budget: {fa.get('test_budget','')} tests  |  "
+                  f"Risk: {fa.get('risk_score','')}  |  "
+                  f"Total: {pd.get('total',0)} tests", bold=True),
         ))
+        if fa.get("justification"):
+            doc_content.append(_para(_text(fa["justification"])))
 
-    sections = [
-        ("Impacted Modules",           result.get("impacted_modules", [])),
-        ("Business Rules",             result.get("business_rules", [])),
-        ("Functional Coverage",        result.get("functional_coverage", [])),
-        ("UI Coverage",                result.get("ui_coverage", [])),
-        ("Data & State Coverage",      result.get("data_coverage", [])),
-        ("Network & Failure Coverage", result.get("network_coverage", [])),
-        ("Validation Coverage",        result.get("validation_coverage", [])),
-        ("API Coverage",               result.get("api_coverage", [])),
-        ("Observability Coverage",     result.get("observability_coverage", [])),
-        ("Accessibility Coverage",     result.get("accessibility_coverage", [])),
-        ("Deployment & Release Safety",result.get("deployment_coverage", [])),
-        ("Risk Areas",                 result.get("risk_areas", [])),
-        ("Missing Validations",        result.get("missing_validations", [])),
-        ("Regression Recommendations", result.get("regression_recommendations", [])),
-    ]
+    for title, key, priority in [
+        ("P0 — Critical (Blockers)",      "p0_tests", True),
+        ("P1 — High Priority",            "p1_tests", False),
+        ("P2 — Medium Priority",          "p2_tests", False),
+        ("P3 — Low Priority",             "p3_tests", False),
+    ]:
+        items = result.get(key, [])
+        if items:
+            doc_content.append(_heading(3, title))
+            doc_content.append(_bullet_list(items))
 
-    for title, items in sections:
-        if not items:
-            continue
-        doc_content.append(_heading(3, title))
-        doc_content.append(_bullet_list(items))
+    for title, key in [
+        ("Regression Impact",       "regression_impact"),
+        ("Risk Areas",              "risk_areas"),
+        ("Coverage Gaps",           "coverage_gaps"),
+        ("Assumptions",             "assumptions"),
+    ]:
+        items = result.get(key, [])
+        if items:
+            doc_content.append(_heading(3, title))
+            doc_content.append(_bullet_list(items))
+
+    dr = _dr(result)
+    if dr.get("deployment_risk") or dr.get("feature_flag"):
+        doc_content.append(_heading(3, "Deployment Readiness"))
+        info = []
+        if dr.get("feature_flag"):       info.append(f"Feature flag: {dr['feature_flag']}")
+        if dr.get("rollback_mechanism"): info.append(f"Rollback: {dr['rollback_mechanism']}")
+        if dr.get("deployment_risk"):    info.append(f"Risk: {dr['deployment_risk']}")
+        doc_content.append(_bullet_list(info + (dr.get("pre_deployment_checklist") or [])))
+
+    sr = _sr(result)
+    if sr.get("final_assessment"):
+        doc_content.append(_heading(3, "Self-Review"))
+        doc_content.append(_para(_text(sr["final_assessment"])))
+        stats = []
+        if sr.get("budget_status"):        stats.append(f"Budget: {sr['budget_status']}")
+        if sr.get("tests_consolidated"):   stats.append(f"Consolidated: {sr['tests_consolidated']} tests")
+        if sr.get("scope_creep_removed"):  stats.append(f"Scope creep removed: {sr['scope_creep_removed']} tests")
+        if stats:
+            doc_content.append(_para(_text(" · ".join(stats), italic=True)))
 
     doc_content.append(_para(_text("Generated by AI QA Intelligence Agent", italic=True)))
-
     return {"version": 1, "type": "doc", "content": doc_content}
-
-
-# ── Legacy Jira wiki markup (kept for reference only) ─────────────────────────
-
-def format_qa_comment(result: dict) -> str:
-    """Legacy Jira wiki markup. Use format_qa_adf() for new Jira Cloud posts."""
-    lines = ["h2. AI QA Intelligence Report", "", f"*Feature Summary:* {result.get('feature_summary', '')}", ""]
-
-    def section(title: str, items: list) -> list:
-        if not items:
-            return []
-        out = [f"h3. {title}", ""]
-        for item in items:
-            text = item.get("risk", str(item)) if isinstance(item, dict) else item
-            out.append(f"* {text}")
-        out.append("")
-        return out
-
-    lines += section("Impacted Modules",            result.get("impacted_modules", []))
-    lines += section("Business Rules",              result.get("business_rules", []))
-    lines += section("Functional Coverage",         result.get("functional_coverage", []))
-    lines += section("UI Coverage",                 result.get("ui_coverage", []))
-    lines += section("Data & State Coverage",       result.get("data_coverage", []))
-    lines += section("Network & Failure Coverage",  result.get("network_coverage", []))
-    lines += section("Validation Coverage",         result.get("validation_coverage", []))
-    lines += section("API Coverage",                result.get("api_coverage", []))
-    lines += section("Observability Coverage",      result.get("observability_coverage", []))
-    lines += section("Accessibility Coverage",      result.get("accessibility_coverage", []))
-    lines += section("Deployment & Release Safety", result.get("deployment_coverage", []))
-    lines += section("Risk Areas",                  result.get("risk_areas", []))
-    lines += section("Missing Validations",         result.get("missing_validations", []))
-    lines += section("Regression Recommendations",  result.get("regression_recommendations", []))
-    lines.append("_Generated by AI QA Intelligence Agent_")
-    return "\n".join(lines)
 
 
 # ── Markdown (docs/qa_reports/) ───────────────────────────────────────────────
@@ -135,6 +133,10 @@ def format_qa_comment(result: dict) -> str:
 def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
     today = datetime.date.today().isoformat()
     parent = ticket.get("parent")
+    fa = _fa(result)
+    pd = _pd(result)
+    dr = _dr(result)
+    sr = _sr(result)
 
     header = [
         f"# QA Intelligence Report — {ticket_id}",
@@ -147,62 +149,152 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
         header.append(
             f"**Parent:** {parent['id']} — {parent.get('summary', '')} ({parent.get('status', '')})"
         )
-    header += [
-        f"**Generated:** {today} | **Source:** AI QA Intelligence Agent (claude-sonnet-4-6)",
-        "",
-        "---",
-        "",
-    ]
+    header += [f"**Generated:** {today} | **Source:** AI QA Intelligence Agent", "", "---", ""]
 
     body: list[str] = []
 
-    feature_summary = result.get("feature_summary", "")
-    if feature_summary:
-        body += ["## Feature Summary", "", feature_summary, "", "---", ""]
+    # ── Feature Analysis ──────────────────────────────────────────────────────
+    if fa.get("feature_type"):
+        rb = fa.get("risk_breakdown") or {}
+        br = fa.get("blast_radius") or {}
+        body += [
+            "## Feature Analysis",
+            "",
+            f"| Field | Value |",
+            f"|---|---|",
+            f"| **Feature Type** | {fa.get('feature_type', '')} |",
+            f"| **Test Budget** | {fa.get('test_budget', '')} tests |",
+            f"| **Risk Score** | {fa.get('risk_score', '')} |",
+            f"| **Total Tests** | {pd.get('total', 0)} |",
+            "",
+        ]
+        if any(rb.values()):
+            body += [
+                "**Risk Breakdown:**",
+                "",
+                f"| Factor | Score |",
+                f"|---|---|",
+                f"| Data loss potential | {rb.get('data_loss_potential', 0)}/10 |",
+                f"| Security impact | {rb.get('security_impact', 0)}/10 |",
+                f"| User impact | {rb.get('user_impact_pct', 0)}/10 |",
+                f"| Rollback complexity | {rb.get('rollback_complexity', 0)}/10 |",
+                f"| Integration complexity | {rb.get('integration_complexity', 0)}/10 |",
+                f"| **Total** | **{rb.get('total', '0/50')}** |",
+                "",
+            ]
+        if br.get("services") or br.get("regressions"):
+            body += ["**Blast Radius:**", ""]
+            if br.get("services"):   body.append(f"- Services: {', '.join(br['services'])}")
+            if br.get("regressions"):body.append(f"- Regressions: {', '.join(br['regressions'])}")
+            if br.get("users"):      body.append(f"- Users: {br['users']}")
+            if br.get("rollback"):   body.append(f"- Rollback: {br['rollback']}")
+            body.append("")
+        if pd.get("total"):
+            body += [
+                "**Priority Distribution:**",
+                "",
+                f"| Priority | Count | % |",
+                f"|---|---|---|",
+                f"| P0 Blocker | {pd.get('p0_count',0)} | {pd.get('p0_pct',0)}% |",
+                f"| P1 High | {pd.get('p1_count',0)} | {pd.get('p1_pct',0)}% |",
+                f"| P2 Medium | {pd.get('p2_count',0)} | {pd.get('p2_pct',0)}% |",
+                f"| P3 Low | {pd.get('p3_count',0)} | {pd.get('p3_pct',0)}% |",
+                f"| **Total** | **{pd.get('total',0)}** | |",
+                "",
+            ]
+        if fa.get("justification"):
+            body += [f"> {fa['justification']}", ""]
+        body += ["---", ""]
 
-    # Sections whose items are "Verified X - DESIGNED" lines — rendered plain, no bullet
-    PLAIN_LINE_SECTIONS = {
-        "Functional Coverage", "UI Coverage", "Data & State Coverage",
-        "Network & Failure Coverage", "Validation Coverage", "API Coverage",
-        "Observability Coverage", "Accessibility Coverage", "Deployment & Release Safety",
-    }
+    # ── Test cases ────────────────────────────────────────────────────────────
+    for title, key in [
+        ("P0 — Critical (Blockers)",  "p0_tests"),
+        ("P1 — High Priority",        "p1_tests"),
+        ("P2 — Medium Priority",      "p2_tests"),
+        ("P3 — Low Priority",         "p3_tests"),
+    ]:
+        items = result.get(key, [])
+        if items:
+            body += [f"## {title}", ""]
+            body += [str(i) for i in items]
+            body += ["", "---", ""]
 
-    def section(title: str, items: list) -> list:
+    # ── Supporting sections ───────────────────────────────────────────────────
+    def plain_section(title: str, items: list) -> list:
         if not items:
             return []
         out = [f"## {title}", ""]
-        plain = title in PLAIN_LINE_SECTIONS
-        for item in items:
-            if isinstance(item, dict):
-                text = item.get("risk", str(item))
-                detail = item.get("detail", "")
-                out.append(text if plain else f"- {text}")
-                if detail:
-                    out.append(f"  _{detail}_")
-            else:
-                out.append(str(item) if plain else f"- {item}")
+        out += [f"- {i}" for i in items]
         out += ["", "---", ""]
         return out
 
-    body += section("Impacted Modules",            result.get("impacted_modules", []))
-    body += section("Business Rules",              result.get("business_rules", []))
-    body += section("Functional Coverage",         result.get("functional_coverage", []))
-    body += section("UI Coverage",                 result.get("ui_coverage", []))
-    body += section("Data & State Coverage",       result.get("data_coverage", []))
-    body += section("Network & Failure Coverage",  result.get("network_coverage", []))
-    body += section("Validation Coverage",         result.get("validation_coverage", []))
-    body += section("API Coverage",                result.get("api_coverage", []))
-    body += section("Observability Coverage",      result.get("observability_coverage", []))
-    body += section("Accessibility Coverage",      result.get("accessibility_coverage", []))
-    body += section("Deployment & Release Safety", result.get("deployment_coverage", []))
-    body += section("Risk Areas",                  result.get("risk_areas", []))
-    body += section("Missing Validations",         result.get("missing_validations", []))
-    body += section("Regression Recommendations",  result.get("regression_recommendations", []))
-    body += section("Related Documentation",       result.get("related_documentation", []))
+    body += plain_section("Regression Impact",  result.get("regression_impact", []))
+    body += plain_section("Risk Areas",         result.get("risk_areas", []))
+    body += plain_section("Coverage Gaps (Intentional)", result.get("coverage_gaps", []))
+    body += plain_section("Assumptions",        result.get("assumptions", []))
+
+    # ── Deployment Readiness ──────────────────────────────────────────────────
+    if dr.get("deployment_risk") or dr.get("feature_flag"):
+        body += ["## Deployment Readiness", ""]
+        if dr.get("feature_flag"):       body.append(f"- **Feature flag:** {dr['feature_flag']}")
+        if dr.get("rollback_mechanism"): body.append(f"- **Rollback:** {dr['rollback_mechanism']}")
+        if dr.get("deployment_risk"):    body.append(f"- **Risk:** {dr['deployment_risk']}")
+        checklist = dr.get("pre_deployment_checklist") or []
+        if checklist:
+            body += ["", "**Pre-Deployment Checklist:**", ""]
+            body += [f"- [ ] {c}" for c in checklist]
+        body += ["", "---", ""]
+
+    # ── Self-Review ───────────────────────────────────────────────────────────
+    if sr.get("final_assessment"):
+        body += [
+            "## Self-Review",
+            "",
+            f"**Total tests:** {sr.get('total_tests', 0)} | "
+            f"**Budget:** {sr.get('budget_status', '')} | "
+            f"**Consolidated:** {sr.get('tests_consolidated', 0)} | "
+            f"**Scope creep removed:** {sr.get('scope_creep_removed', 0)}",
+            "",
+            f"> {sr['final_assessment']}",
+            "", "---", "",
+        ]
 
     footer_parts = [f"Ticket: {ticket_id}"]
     if parent:
         footer_parts.append(f"Parent: {parent['id']}")
-    footer = [f"*AI QA Intelligence Agent — claude-sonnet-4-6 — {today} — {' | '.join(footer_parts)}*"]
+    footer = [f"*AI QA Intelligence Agent — {today} — {' | '.join(footer_parts)}*"]
 
     return "\n".join(header + body + footer)
+
+
+# ── Legacy Jira wiki markup (kept for CLI fallback) ───────────────────────────
+
+def format_qa_comment(result: dict) -> str:
+    fa = _fa(result)
+    pd = _pd(result)
+    lines = ["h2. AI QA Intelligence Report", ""]
+    if fa.get("feature_type"):
+        lines += [
+            f"*Type:* {fa.get('feature_type')}  |  "
+            f"*Risk:* {fa.get('risk_score')}  |  "
+            f"*Tests:* {pd.get('total', 0)}",
+            "",
+        ]
+
+    def section(title: str, items: list) -> list:
+        if not items:
+            return []
+        out = [f"h3. {title}", ""]
+        out += [f"* {i}" for i in items]
+        out.append("")
+        return out
+
+    lines += section("P0 — Critical",     result.get("p0_tests", []))
+    lines += section("P1 — High",         result.get("p1_tests", []))
+    lines += section("P2 — Medium",       result.get("p2_tests", []))
+    lines += section("P3 — Low",          result.get("p3_tests", []))
+    lines += section("Regression Impact", result.get("regression_impact", []))
+    lines += section("Risk Areas",        result.get("risk_areas", []))
+    lines += section("Coverage Gaps",     result.get("coverage_gaps", []))
+    lines.append("_Generated by AI QA Intelligence Agent_")
+    return "\n".join(lines)

@@ -19,6 +19,7 @@ services:
       - ./docs/qa_reports:/app/docs/qa_reports
       - ./repos:/app/repos
       - ./qdrant_storage:/app/qdrant_storage
+      - ./config:/app/config
     depends_on:
       postgres:
         condition: service_healthy

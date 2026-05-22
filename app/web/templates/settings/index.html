@@ -99,6 +99,114 @@
     </div>
   </div>
 </form>
+
+<!-- ── QA System Prompt Editor ──────────────────────────────────────────── -->
+<div class="max-w-3xl mt-2"
+     x-data="{
+       prompt: '',
+       isCustom: false,
+       loading: true,
+       saving: false,
+       resetting: false,
+       msg: '',
+       msgOk: null,
+       charCount: 0,
+       async init() {
+         const r = await fetch('/settings/prompt');
+         const d = await r.json();
+         this.prompt = d.prompt;
+         this.isCustom = d.is_custom;
+         this.charCount = d.prompt.length;
+         this.loading = false;
+       },
+       async save() {
+         this.saving = true; this.msg = '';
+         const r = await fetch('/settings/prompt', {
+           method: 'POST',
+           headers: {'Content-Type': 'application/json'},
+           body: JSON.stringify({prompt: this.prompt})
+         });
+         const d = await r.json();
+         this.msg = d.message; this.msgOk = d.ok;
+         if (d.ok) this.isCustom = true;
+         this.saving = false;
+       },
+       async reset() {
+         if (!confirm('Reset to the built-in default prompt? Your custom prompt will be deleted.')) return;
+         this.resetting = true; this.msg = '';
+         const r = await fetch('/settings/prompt/reset', {method: 'POST'});
+         const d = await r.json();
+         if (d.ok) { this.prompt = d.prompt; this.isCustom = false; this.charCount = d.prompt.length; }
+         this.msg = d.message; this.msgOk = d.ok;
+         this.resetting = false;
+       }
+     }">
+
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+    <!-- Header -->
+    <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+      <div>
+        <h2 class="font-semibold text-slate-900">QA System Prompt</h2>
+        <p class="text-xs text-slate-400 mt-0.5">
+          Defines how the AI generates test coverage. Changes apply immediately — no restart needed.
+        </p>
+      </div>
+      <div class="flex items-center gap-3">
+        <span x-show="isCustom" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
+          <svg class="h-3 w-3" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495zM10 5a.75.75 0 01.75.75v3.5a.75.75 0 01-1.5 0v-3.5A.75.75 0 0110 5zm0 9a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd"/></svg>
+          Custom prompt active
+        </span>
+        <span x-show="!isCustom && !loading" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
+          <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/></svg>
+          Default prompt active
+        </span>
+      </div>
+    </div>
+
+    <!-- Status message -->
+    <div x-show="msg" x-cloak class="px-6 py-2 text-xs border-b"
+         :class="msgOk ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-red-50 text-red-700 border-red-100'"
+         x-text="msg"></div>
+
+    <!-- Textarea -->
+    <div class="px-6 py-5">
+      <div x-show="loading" class="text-sm text-slate-400 py-8 text-center">Loading prompt…</div>
+      <div x-show="!loading" x-cloak>
+        <div class="flex items-center justify-between mb-2">
+          <label class="text-xs font-medium text-slate-600">System prompt content</label>
+          <span class="text-xs text-slate-400" x-text="charCount.toLocaleString() + ' characters'"></span>
+        </div>
+        <textarea
+          x-model="prompt"
+          @input="charCount = prompt.length"
+          rows="22"
+          spellcheck="false"
+          class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-xs font-mono text-slate-800 leading-relaxed
+                 focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition resize-y
+                 bg-slate-50 placeholder-slate-400"
+          placeholder="Enter system prompt…"></textarea>
+        <p class="text-xs text-slate-400 mt-1.5">
+          Saved to <code class="text-slate-500">config/system_prompt.txt</code> (persists across container restarts).
+          Prompt is loaded fresh on every analysis — no server restart needed.
+        </p>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div x-show="!loading" x-cloak class="flex items-center justify-between px-6 py-4 border-t border-slate-100 bg-slate-50">
+      <button type="button" @click="reset()" :disabled="resetting || !isCustom"
+        class="text-sm font-medium text-slate-500 hover:text-red-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors">
+        <span x-show="!resetting">Reset to default</span>
+        <span x-show="resetting" x-cloak>Resetting…</span>
+      </button>
+      <button type="button" @click="save()" :disabled="saving || !prompt.trim()"
+        class="rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 px-5 py-2.5 text-sm font-semibold text-white transition-colors">
+        <span x-show="!saving">Save prompt</span>
+        <span x-show="saving" x-cloak>Saving…</span>
+      </button>
+    </div>
+  </div>
+</div>
 {% endblock %}
 
 {% block scripts %}

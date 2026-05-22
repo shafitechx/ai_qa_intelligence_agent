@@ -169,6 +169,45 @@ async def test_anthropic() -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)})
 
 
+# ── QA System Prompt endpoints ────────────────────────────────────────────────
+
+@router.get("/prompt", response_class=JSONResponse)
+async def get_prompt() -> JSONResponse:
+    from app.qa_engine.prompts import get_current_prompt, is_custom_prompt_active
+    return JSONResponse({
+        "prompt": get_current_prompt(),
+        "is_custom": is_custom_prompt_active(),
+    })
+
+
+@router.post("/prompt", response_class=JSONResponse)
+async def save_prompt(request: Request) -> JSONResponse:
+    try:
+        body = await request.json()
+        text = (body.get("prompt") or "").strip()
+        if not text:
+            return JSONResponse({"ok": False, "message": "Prompt cannot be empty."})
+        from app.qa_engine.prompts import save_custom_prompt
+        save_custom_prompt(text)
+        return JSONResponse({"ok": True, "message": "Custom prompt saved. Active immediately."})
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": str(exc)})
+
+
+@router.post("/prompt/reset", response_class=JSONResponse)
+async def reset_prompt() -> JSONResponse:
+    try:
+        from app.qa_engine.prompts import reset_prompt_to_default, DEFAULT_SYSTEM_PROMPT
+        reset_prompt_to_default()
+        return JSONResponse({
+            "ok": True,
+            "message": "Reset to default prompt.",
+            "prompt": DEFAULT_SYSTEM_PROMPT,
+        })
+    except Exception as exc:
+        return JSONResponse({"ok": False, "message": str(exc)})
+
+
 @router.post("/test/qdrant", response_class=JSONResponse)
 async def test_qdrant() -> JSONResponse:
     try:
