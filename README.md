@@ -37,11 +37,205 @@ Missing: No test for disabling the last active admin — potential full tenant l
 
 ---
 
+## Quick Start
+
+### Prerequisites
+
+- Python 3.11+
+- A Jira Cloud workspace with API token
+- GitHub PAT with `repo:read` scope
+- One of: Groq API key (free) or Anthropic API key
+
+### 1. Clone and install
+
+```bash
+git clone https://github.com/your-org/ai-qa-intelligence-agent.git
+cd ai-qa-intelligence-agent
+python -m venv .venv
+
+# Windows
+.venv\Scripts\activate
+# macOS / Linux
+source .venv/bin/activate
+
+pip install fastapi uvicorn jinja2 python-multipart aiofiles \
+            sqlalchemy[asyncio] asyncpg python-dotenv pydantic-settings \
+            structlog httpx qdrant-client fastembed gitpython \
+            atlassian-python-api anthropic groq
+```
+
+### 2. Configure environment
+
+```bash
+copy .env.example .env        # Windows
+cp .env.example .env          # macOS / Linux
+```
+
+Fill in `.env` with your credentials — the minimum set to get started:
+
+```env
+# LLM — pick one (Groq is free)
+GROQ_API_KEY=gsk_...
+# ANTHROPIC_API_KEY=sk-ant-...
+
+# Jira
+JIRA_URL=https://your-org.atlassian.net
+JIRA_EMAIL=you@your-org.com
+JIRA_API_TOKEN=ATATT3x...
+
+# Confluence
+CONFLUENCE_URL=https://your-org.atlassian.net/wiki
+
+# GitHub
+GITHUB_PAT=ghp_...
+
+# Qdrant local file mode (no Docker needed)
+QDRANT_PATH=./qdrant_storage
+
+# Web dashboard login
+ADMIN_PASSWORD=change-me-secure-password
+SECRET_KEY=change-me-in-production   # python -c "import secrets; print(secrets.token_hex(32))"
+```
+
+### 3. Start the web dashboard
+
+```bash
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Open **http://localhost:8000** in your browser and log in with the `ADMIN_PASSWORD` you set.
+
+### 4. Index your knowledge base (from the UI)
+
+Go to **Knowledge Base** in the sidebar and:
+
+1. Click **Add Repo** → enter `org/repo-name`, pick a collection, save
+2. Click **Index** next to each repo — progress updates live
+3. Click **Index Confluence Docs** and **Index Jira History** in the right panel
+
+Alternatively run the scripts directly:
+
+```bash
+python scripts/index_github.py
+python scripts/index_confluence.py
+python scripts/index_jira.py
+python scripts/index_qa_docs.py
+```
+
+### 5. Generate QA coverage
+
+**From the UI:** Go to **Jira → Run Analysis**, enter a ticket ID (e.g. `BT-9367`), and click **Generate QA Coverage**.
+
+**From the CLI:**
+
+```bash
+python run_qa.py BT-9367
+```
+
+---
+
+## Web Dashboard
+
+The dashboard is available at **http://localhost:8000** after starting the server.
+
+### Login
+
+All pages are protected. Log in with the password set in `ADMIN_PASSWORD` (`.env`).
+
+Sessions persist for 7 days. Log out from the top-right menu.
+
+### Pages
+
+| Page | URL | What it does |
+|---|---|---|
+| **Dashboard** | `/` | Live stats — total reports, today's count, Jira pushed count. Quick analyze form. Recent reports list. |
+| **QA Reports** | `/tickets` | Full list of all generated reports with search. Provider badge (Groq / Anthropic), Jira-pushed indicator. |
+| **Report Detail** | `/tickets/{id}` | Full rendered markdown report for a single ticket. |
+| **Run Analysis** | `/jira/analyze` | Enter a Jira ticket ID, run the full pipeline, view results inline. Optionally post to Jira. |
+| **Webhooks** | `/jira/webhooks` | Webhook endpoint URL, setup guide, config form, and last-50 event log. |
+| **Knowledge Base** | `/rag` | Manage GitHub repos and indexing. See Qdrant collection stats. Trigger Confluence/Jira/QA-docs indexing. |
+| **Settings** | `/settings` | Edit all `.env` values from the browser. Per-section test-connection buttons. |
+
+### Running Analysis
+
+1. Navigate to **Jira → Run Analysis**
+2. Enter a ticket ID — any Jira project key works (`BT-`, `BLT-`, `NLTS-`, etc.)
+3. Tick **Post report to Jira** to push the report as a comment automatically
+4. Click **Generate QA Coverage** — the page shows a spinner while the pipeline runs (~10–20 seconds)
+5. On completion you'll see section counts (Functional, Validation, API, Risks, Missing) and a feature summary
+6. View the full report under **QA Reports → [ticket]**
+
+### Webhook Automation
+
+Jira can trigger analysis automatically when a ticket reaches a specific status (e.g. "Ready For QA"):
+
+1. Go to **Jira → Webhooks**
+2. Copy the **Webhook Endpoint URL**
+3. In Jira: Project Settings → Automation → New webhook → paste the URL, select **Issue Updated**, filter by JQL: `status changed to "Ready For QA"`
+4. Set **Trigger Statuses** in the config form (comma-separated Jira status names) and save
+5. Optionally set a **Webhook Secret** for HMAC-SHA256 signature verification
+
+> **Local testing:** Use [ngrok](https://ngrok.com) to expose your local server: `ngrok http 8000`
+
+### Settings
+
+The Settings page lets you edit all credentials without touching the file system:
+
+- Changes write directly to your `.env` file
+- Secret fields (API keys, tokens) are masked — shown as `sk-an••••••••key`
+- Each integration section has a **Test connection** button that validates the credentials live
+- Saving reloads the config in-process — no server restart needed
+
+### Knowledge Base Management
+
+The **Knowledge Base** page manages what the RAG retriever knows:
+
+**GitHub Repositories**
+- Add any `org/repo` with a branch and collection type (backend or frontend)
+- Click **Index** to clone, chunk, embed, and store in Qdrant — runs as a background job
+- Job progress polls every 2.5 seconds; shows chunk count when done
+- Delete a repo to remove it from the managed list (Qdrant vectors are not wiped — re-index to refresh)
+
+**Other Sources**
+- **Index Confluence Docs** — crawls all configured Confluence spaces
+- **Index Jira History** — indexes resolved tickets as regression training data
+- **Index QA Reports** — re-indexes `docs/qa_reports/` for the feedback loop
+
+**Collection Stats** — five cards at the top show live Qdrant point counts for each collection.
+
+---
+
+## CLI Usage
+
+The CLI works independently of the web server — no Postgres or web stack needed.
+
+```bash
+# Generate QA for any ticket
+python run_qa.py BT-9367
+python run_qa.py BLT-1043
+python run_qa.py NLTS-201
+
+# Re-index with options
+python scripts/index_github.py --clean      # wipe + re-index all repos
+python scripts/index_github.py --reclone    # force fresh git clone
+python scripts/index_github.py ssr-bench    # index a single repo by name
+```
+
+### Claude Code slash command
+
+If you use Claude Code, type in any conversation:
+
+```
+/qa BT-9367
+```
+
+---
+
 ## Architecture
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│                    run_qa.py  /  POST /qa/analyze           │
+│           Web Dashboard  /  CLI run_qa.py  /  Webhook       │
 └──────────────────────────┬──────────────────────────────────┘
                            │
           ┌────────────────▼─────────────────┐
@@ -70,6 +264,7 @@ Missing: No test for disabling the last active admin — potential full tenant l
           ┌────────────────▼─────────────────┐
           │    Step 5: Format + Publish      │
           │  Markdown → docs/qa_reports/     │
+          │  Saved to PostgreSQL             │
           │  ADF JSON → Jira comment         │
           │  (parent ticket if sub-task)     │
           └──────────────────────────────────┘
@@ -103,14 +298,13 @@ Source code is **never** split by random token windows. It is chunked semantical
 
 | Layer | Technology |
 |---|---|
+| Web framework | FastAPI + Jinja2 templates + Tailwind CSS CDN + Alpine.js |
 | LLM reasoning | Anthropic Claude Sonnet 4.6 (primary) / Groq LLaMA 3.3-70B (free) |
 | Embeddings | fastembed `BAAI/bge-small-en-v1.5` — local, no API key, 384 dims |
 | Vector DB | Qdrant — local file mode (no Docker) or server mode |
+| Database | PostgreSQL via asyncpg + SQLAlchemy 2.0 async ORM |
 | Jira / Confluence | Atlassian REST API v3 (ADF format) |
 | GitHub | GitPython (clone) + custom semantic chunker |
-| API server | FastAPI + uvicorn (Phase 0.2 webhook server) |
-| Database | PostgreSQL (Phase 0.2+) |
-| Queue / Cache | Redis (Phase 0.2+) |
 | Language | Python 3.11+ |
 
 ---
@@ -127,7 +321,7 @@ ai_qa_intelligence_agent/
 │
 ├── app/
 │   ├── config.py                    # All settings (reads .env)
-│   ├── main.py                      # FastAPI app + /health endpoint
+│   ├── main.py                      # FastAPI app, auth middleware, route registration
 │   │
 │   ├── agents/
 │   │   └── qa_agent.py              # Main pipeline orchestrator
@@ -136,163 +330,76 @@ ai_qa_intelligence_agent/
 │   │   ├── routes.py
 │   │   └── endpoints/
 │   │       ├── qa.py                # POST /qa/analyze
-│   │       └── webhooks.py          # Jira webhook receiver (Phase 0.2)
+│   │       └── webhooks.py          # Jira webhook receiver
+│   │
+│   ├── db/
+│   │   ├── models.py                # QAReport, GitHubRepo, IndexJob, WebhookEvent
+│   │   └── session.py               # Async engine, get_db(), init_db()
+│   │
+│   ├── web/
+│   │   ├── auth.py                  # In-memory session store
+│   │   ├── flash.py                 # Cookie-based flash messages
+│   │   ├── templates_config.py      # Jinja2Templates wrapper
+│   │   ├── routes/
+│   │   │   ├── auth.py              # GET/POST /login, POST /logout
+│   │   │   ├── dashboard.py         # GET / — stats + recent reports
+│   │   │   ├── tickets.py           # GET /tickets, GET /tickets/{id}
+│   │   │   ├── settings.py          # GET/POST /settings, POST /settings/test/*
+│   │   │   ├── rag.py               # GET/POST /rag, /rag/repos/*, /rag/index/*
+│   │   │   └── jira_config.py       # GET/POST /jira/analyze, /jira/webhooks
+│   │   └── templates/
+│   │       ├── base.html            # Sidebar layout, flash, marked.js
+│   │       ├── auth/login.html
+│   │       ├── dashboard/index.html
+│   │       ├── tickets/list.html
+│   │       ├── tickets/detail.html
+│   │       ├── settings/index.html
+│   │       ├── rag/index.html
+│   │       ├── jira/analyze.html
+│   │       └── jira/webhooks.html
 │   │
 │   ├── integrations/
-│   │   ├── jira/
-│   │   │   ├── client.py            # JiraClient — ticket hierarchy + custom fields
-│   │   │   └── utils.py             # fetch_ticket, push_qa_report, search_tickets
-│   │   ├── confluence/
-│   │   │   └── client.py            # ConfluenceClient — space + page fetcher
-│   │   └── github/
-│   │       └── client.py            # GitHub helpers (Phase 0.1)
+│   │   ├── jira/client.py
+│   │   ├── confluence/client.py
+│   │   └── github/client.py
 │   │
 │   ├── rag/
-│   │   ├── retriever.py             # RAGRetriever — embed + Qdrant search
-│   │   ├── qdrant_factory.py        # Local file mode vs server mode switch
+│   │   ├── retriever.py
+│   │   ├── qdrant_factory.py
 │   │   └── indexers/
-│   │       ├── github_indexer.py    # Clone repos → chunk → embed → Qdrant
+│   │       ├── github_indexer.py
 │   │       ├── confluence_indexer.py
 │   │       ├── jira_indexer.py
 │   │       └── qa_docs_indexer.py
 │   │
 │   ├── ai_context_builder/
-│   │   └── builder.py               # Consolidates Jira + RAG into LLM context
+│   │   └── builder.py
 │   │
 │   └── qa_engine/
-│       ├── engine.py                # LLM call (Claude / Groq)
-│       ├── prompts.py               # System + user prompt templates
-│       └── formatter.py             # ADF (Jira) + Markdown output
+│       ├── engine.py
+│       ├── prompts.py
+│       └── formatter.py
 │
 ├── scripts/
-│   ├── index_github.py              # Index all GitHub repos
-│   ├── index_confluence.py          # Index Confluence spaces
-│   ├── index_jira.py                # Index Jira ticket history
-│   ├── index_qa_docs.py             # Index past QA reports
-│   ├── find_story.py                # Search Jira by JQL
-│   └── test_*.py                    # Integration smoke tests
+│   ├── index_github.py
+│   ├── index_confluence.py
+│   ├── index_jira.py
+│   ├── index_qa_docs.py
+│   └── find_story.py
 │
 ├── docs/
 │   └── qa_reports/                  # Generated QA reports (Markdown)
 │
-├── .env.example                     # Environment template
+├── .env.example
 ├── .gitignore
 └── pyproject.toml
 ```
 
 ---
 
-## Quick Start
+## Docker Infrastructure (optional)
 
-### Prerequisites
-
-- Python 3.11+
-- A Jira Cloud workspace with API token
-- GitHub PAT with `repo:read` scope
-- One of: Groq API key (free) or Anthropic API key
-
-### 1. Clone and install
-
-```bash
-git clone https://github.com/your-org/ai-qa-intelligence-agent.git
-cd ai-qa-intelligence-agent
-python -m venv .venv
-.venv\Scripts\activate          # Windows
-pip install -r requirements.txt # or: pip install -e .
-```
-
-### 2. Configure environment
-
-```bash
-cp .env.example .env
-```
-
-Edit `.env` with your credentials:
-
-```env
-# Choose your LLM (Groq is free — get key at console.groq.com)
-GROQ_API_KEY=gsk_...
-
-# Jira (get token at id.atlassian.com → Security → API tokens)
-JIRA_URL=https://your-org.atlassian.net
-JIRA_EMAIL=you@your-org.com
-JIRA_API_TOKEN=ATATT3x...
-
-# Confluence (same Atlassian token works)
-CONFLUENCE_URL=https://your-org.atlassian.net/wiki
-
-# GitHub (repo:read scope)
-GITHUB_PAT=ghp_...
-
-# Qdrant — local file mode (no Docker needed)
-QDRANT_PATH=./qdrant_storage
-```
-
-### 3. Index your knowledge base
-
-Run these once (or re-run when repos/docs are updated):
-
-```bash
-# Index GitHub repositories (clones + semantic chunks + embeddings)
-python scripts/index_github.py
-
-# Index Confluence documentation
-python scripts/index_confluence.py
-
-# Index past QA reports (feedback loop)
-python scripts/index_qa_docs.py
-
-# Index historical Jira tickets
-python scripts/index_jira.py
-```
-
-Each indexer stores embeddings in `./qdrant_storage/` locally — no Docker required.
-
-### 4. Generate QA coverage
-
-```bash
-python run_qa.py BT-9367
-```
-
-That's it. The pipeline will:
-1. Fetch ticket BT-9367 and its parent from Jira
-2. Retrieve related code + docs from local Qdrant
-3. Build context and call the LLM once
-4. Save `docs/qa_reports/BT-9367_qa_coverage.md`
-5. Post the report to Jira (parent ticket if sub-task, with child reference link)
-
----
-
-## Usage
-
-### CLI — generate QA for any ticket
-
-```bash
-python run_qa.py BT-9367
-python run_qa.py BLT-1043
-python run_qa.py NLTS-201
-python run_qa.py "ticket: BT-9357"      # free-form input — ticket ID is parsed
-```
-
-### Claude Code slash command
-
-If you use Claude Code, type in any conversation:
-
-```
-/qa BT-9367
-```
-
-### Re-index GitHub with clean slate
-
-```bash
-python scripts/index_github.py --clean     # drop old data + re-index
-python scripts/index_github.py --reclone   # force fresh git clone
-python scripts/index_github.py ssr-bench   # index a single repo
-```
-
-### Start Docker infrastructure (optional)
-
-Only needed for the full webhook server. The CLI (`run_qa.py`) works without Docker.
+Only needed if you want Qdrant server mode, PostgreSQL, or Redis. The CLI and web dashboard work without Docker — Qdrant runs in local file mode by default.
 
 ```powershell
 .\start_services.ps1              # start Postgres + Qdrant + Redis
@@ -333,39 +440,26 @@ Missing: No test for disabling the last active admin in a tenant — full lockou
 
 ### Jira comment (ADF)
 
-Posted automatically as a structured Jira comment using Atlassian Document Format (API v3). Compatible with all Jira plugins including Checklists. If the ticket is a sub-task, the report is posted to the parent with a clickable child ticket reference at the top.
+Posted automatically as a structured Jira comment using Atlassian Document Format (API v3). If the ticket is a sub-task, the report is posted to the parent with a clickable child ticket reference at the top.
 
 ---
 
 ## LLM Provider Selection
-
-The engine auto-selects based on which key is set in `.env`:
 
 | Provider | Key | Model | Cost | Quality |
 |---|---|---|---|---|
 | **Groq** (default if set) | `GROQ_API_KEY` | `llama-3.3-70b-versatile` | Free tier | Good |
 | **Anthropic** | `ANTHROPIC_API_KEY` | `claude-sonnet-4-6` | Paid | Best |
 
-Groq is used if `GROQ_API_KEY` is present, regardless of whether an Anthropic key also exists. To force Anthropic, remove or clear `GROQ_API_KEY`.
+Groq is used if `GROQ_API_KEY` is present. To force Anthropic, remove or clear `GROQ_API_KEY`.
 
-**Groq free tier limits:** 12,000 tokens/request, 30 requests/minute. The pipeline is designed to stay within these limits by default.
-
----
-
-## Indexing Reference
-
-| Script | Collection | Re-run when |
-|---|---|---|
-| `scripts/index_github.py` | `github_backend`, `github_frontend` | New code merged to main |
-| `scripts/index_confluence.py` | `confluence_docs` | New Confluence pages added |
-| `scripts/index_jira.py` | `jira_history` | Weekly — picks up resolved tickets |
-| `scripts/index_qa_docs.py` | `qa_docs` | After generating new QA reports |
+**Groq free tier limits:** 12,000 tokens/request, 30 requests/minute.
 
 ---
 
 ## Environment Variables
 
-See [`.env.example`](.env.example) for the full reference with descriptions.
+See [`.env.example`](.env.example) for the full reference. All variables can also be edited from the **Settings** page in the web dashboard.
 
 | Variable | Required | Description |
 |---|---|---|
@@ -375,10 +469,11 @@ See [`.env.example`](.env.example) for the full reference with descriptions.
 | `JIRA_EMAIL` | Yes | Jira account email |
 | `JIRA_API_TOKEN` | Yes | Atlassian API token |
 | `CONFLUENCE_URL` | Yes | Confluence base URL |
-| `GITHUB_PAT` | Yes | GitHub personal access token |
+| `GITHUB_PAT` | Yes | GitHub personal access token (`repo:read`) |
 | `QDRANT_PATH` | No | Local file mode path (default: `./qdrant_storage`) |
-| `POSTGRES_URL` | Phase 0.2+ | PostgreSQL connection string |
-| `REDIS_URL` | Phase 0.2+ | Redis connection string |
+| `ADMIN_PASSWORD` | Yes | Web dashboard login password |
+| `SECRET_KEY` | Yes | Session signing secret (generate with `secrets.token_hex(32)`) |
+| `POSTGRES_URL` | No | PostgreSQL connection string (reports persist without it) |
 
 ---
 
@@ -387,7 +482,7 @@ See [`.env.example`](.env.example) for the full reference with descriptions.
 | Phase | Description | Status |
 |---|---|---|
 | **0.1** | CLI: `python run_qa.py TICKET` — full RAG + LLM pipeline | **Done** |
-| **0.2** | Jira webhook automation — auto-trigger on "Ready For QA" status | Planned |
+| **0.2** | Enterprise web dashboard — login, reports, settings, RAG management, Jira webhook | **Done** |
 | **2** | Historical regression intelligence — learn from past bugs | Planned |
 | **3** | Test script generation — Cypress / Playwright output | Planned |
 | **4** | Autonomous QA platform with Slack integration | Planned |
@@ -398,9 +493,10 @@ See [`.env.example`](.env.example) for the full reference with descriptions.
 
 1. Fork the repo
 2. Copy `.env.example` to `.env` and fill in credentials
-3. Run `python scripts/index_github.py` to build local knowledge base
-4. Test with `python run_qa.py YOUR-TICKET-ID`
-5. Open a PR
+3. Run `uvicorn app.main:app --reload` and open `http://localhost:8000`
+4. Index at least one GitHub repo from the Knowledge Base page
+5. Test with a ticket ID in Run Analysis
+6. Open a PR
 
 ---
 
