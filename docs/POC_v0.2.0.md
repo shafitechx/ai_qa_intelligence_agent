@@ -20,6 +20,107 @@ A QA engineer assigned to a ticket must read the ticket, find the parent epic, l
 
 ---
 
+## Two Ways to Trigger the System
+
+There are two ways to start a QA analysis. Both end up running the exact same 5-step pipeline — the only difference is what starts it.
+
+---
+
+### Trigger Option 1 — Manual: You Provide the Ticket Number
+
+You give the system a Jira ticket ID. That is all it needs.
+
+```
+You                         Agent
+ │                            │
+ │── "BT-9367" ──────────────▶│
+ │   (ticket ID entered       │  Runs full 5-step pipeline
+ │    in UI, CLI, or API)     │  Fetches ticket from Jira
+ │                            │  Retrieves RAG context
+ │                            │  Calls LLM once
+ │                            │  Generates QA report
+ │◀── QA report displayed ────│  (optionally posts to Jira)
+```
+
+**Three ways to trigger manually:**
+
+| Method | How |
+|--------|-----|
+| **Web UI** | Dashboard → Run Analysis → enter ticket ID → click Generate |
+| **CLI** | `python run_qa.py BT-9367` |
+| **REST API** | `POST /qa/analyze` with `{"ticket_id": "BT-9367", "post_to_jira": true}` |
+
+When triggered from the UI or API you can choose whether the report is also posted back to Jira as a comment. From the webhook it always posts automatically.
+
+---
+
+### Trigger Option 2 — Automatic: Jira Webhook
+
+Jira detects when a ticket moves to a specific status (e.g. "Ready For QA") and sends an event to the agent automatically. **No human action required.**
+
+```
+Developer moves ticket
+BT-9367 → "Ready For QA"
+        │
+        ▼
+Jira Automation Rule fires
+        │
+        ▼  POST /webhooks/jira
+        │  (full issue event payload)
+        │
+        ▼
+Agent receives Jira's event
+        │
+        ├── Extracts ticket_id = "BT-9367"
+        ├── Extracts status    = "Ready For QA"
+        ├── Checks: is "Ready For QA" in JIRA_TRIGGER_STATUSES?
+        │         YES → trigger analysis
+        │         NO  → log the event, do nothing
+        │
+        ▼ (background task — Jira gets instant "received: ok" response)
+        │
+        ├── Runs full 5-step pipeline on BT-9367
+        ├── Generates QA report
+        └── Posts report as Jira comment automatically
+```
+
+**Important detail:** Jira does not send just the ticket number. Jira sends the full issue update event — a JSON payload containing the event type, the complete issue object with all fields, and the new status. The agent extracts the ticket ID and status from this payload, then checks whether the status matches any of the configured trigger statuses before deciding to run the pipeline.
+
+**What Jira sends (simplified):**
+```json
+{
+  "webhookEvent": "jira:issue_updated",
+  "issue": {
+    "key": "BT-9367",
+    "fields": {
+      "status": { "name": "Ready For QA" },
+      "summary": "User enable/disable — admin panel",
+      ...
+    }
+  }
+}
+```
+
+**What the agent does with it:**
+1. Receives the full payload at `POST /webhooks/jira`
+2. Responds immediately with `{"received": "ok"}` — Jira never waits for the QA generation
+3. Extracts `ticket_id = "BT-9367"` and `status = "Ready For QA"` from the payload
+4. Checks `"Ready For QA"` against `JIRA_TRIGGER_STATUSES` in config
+5. If matched → runs the full pipeline in the background, posts result to Jira
+6. Every event (matched or not) is logged to the database for audit
+
+**Setting up the webhook in Jira (one-time):**
+1. Go to Dashboard → **Webhooks** — copy the endpoint URL
+2. In Jira: Project Settings → Automation → New Rule → Issue transitioned
+3. Condition: status changed to "Ready For QA" (or whichever status you use)
+4. Action: Send web request → paste the endpoint URL
+5. In the agent's **Webhooks** page: set `JIRA_TRIGGER_STATUSES` to match (e.g. `Ready For QA,QA Review`)
+6. Optionally set a **Webhook Secret** — the agent verifies the HMAC-SHA256 signature on every request
+
+From this point on, every ticket that moves to "Ready For QA" automatically gets a full QA report posted as a Jira comment within 10–20 seconds. Zero manual steps.
+
+---
+
 ## The 5-Step Pipeline
 
 ```

@@ -50,6 +50,74 @@ The upgrade delivers four immediate gains:
 
 ---
 
+## Two Ways to Trigger the System
+
+The trigger mechanism in v0.3.0 is identical to v0.2.0. Both options feed into the same enhanced pipeline.
+
+---
+
+### Trigger Option 1 — Manual: You Provide the Ticket Number
+
+```
+You                           Agent
+ │                              │
+ │── "BT-9367" ────────────────▶│
+ │   (UI / CLI / REST API)      │  Runs full v0.3.0 pipeline
+ │                              │  Groq writes → Claude reviews
+ │◀── QA report + review audit ─│  Posts to Jira if selected
+```
+
+| Method | How |
+|--------|-----|
+| **Web UI** | Dashboard → Run Analysis → enter ticket ID → Generate |
+| **CLI** | `python run_qa.py BT-9367` |
+| **REST API** | `POST /qa/analyze` with `{"ticket_id": "BT-9367", "post_to_jira": true}` |
+
+---
+
+### Trigger Option 2 — Automatic: Jira Webhook
+
+When a ticket moves to a configured status in Jira, the agent triggers automatically — no human action needed.
+
+```
+Developer moves BT-9367 → "Ready For QA"
+        │
+        ▼
+Jira Automation Rule fires
+        │
+        ▼  POST /webhooks/jira
+        │  Jira sends the full issue event payload
+        │
+        ▼
+Agent receives the event — responds "ok" immediately
+        │
+        ├── Extracts ticket_id = "BT-9367"
+        ├── Extracts status    = "Ready For QA"
+        └── Is "Ready For QA" in JIRA_TRIGGER_STATUSES?
+                YES → run pipeline in background
+                NO  → log event, done
+
+Background (10–20 seconds):
+        │
+        ├── Groq writes coverage (skill-guided, free)
+        ├── Claude reviews + patches (independent, targeted RAG)
+        ├── Confidence gate: approved → post to Jira
+        └── Full QA report posted as Jira comment automatically
+```
+
+**What Jira sends** is not just the ticket number — it sends the full issue update event (event type, complete issue object, new status, all fields). The agent extracts the ticket ID and status from this payload, checks the status against the configured trigger list, and only runs the pipeline on a match. Every event — matched or not — is logged to the database.
+
+**One-time Jira setup:**
+1. Dashboard → **Webhooks** → copy the endpoint URL
+2. Jira: Project Settings → Automation → New Rule → Issue transitioned → target status
+3. Action: Send web request → paste the URL
+4. Agent Webhooks page: set `JIRA_TRIGGER_STATUSES` (e.g. `Ready For QA,QA Review`)
+5. Optionally set a **Webhook Secret** for HMAC-SHA256 signature verification
+
+From this point: every ticket that reaches the trigger status gets a full two-agent QA report posted to Jira within 20 seconds. Zero manual steps.
+
+---
+
 ## The Full v0.3.0 Pipeline
 
 ```
