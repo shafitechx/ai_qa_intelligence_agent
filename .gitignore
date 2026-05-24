@@ -1,7 +1,7 @@
-# ── Secrets ──────────────────────────────────────────────────
+# ── Secrets ───────────────────────────────────────────────────
 .env
 
-# ── Python ───────────────────────────────────────────────────
+# ── Python ────────────────────────────────────────────────────
 __pycache__/
 *.pyc
 *.pyo
@@ -15,21 +15,35 @@ build/
 .venv/
 venv/
 
-# ── Local data (never commit) ─────────────────────────────────
-# cloned GitHub repos — rebuilt by index_github.py
+# ── Local data (rebuilt at runtime — never commit) ────────────
+# Cloned GitHub repos — rebuilt by index_github.py
 repos/
-# local Qdrant vector DB — rebuilt by indexers
+# Qdrant vector DB — rebuilt by indexers
 qdrant_storage/
+# Generated QA reports — output files, may contain client ticket data
+docs/qa_reports/*.md
+# User-edited system prompt — runtime config, not source code
+config/system_prompt.txt
+# Logs
 logs/
+*.log
+
+# ── Docker ────────────────────────────────────────────────────
+.docker/
 
 # ── OS ────────────────────────────────────────────────────────
 .DS_Store
+.DS_Store?
 Thumbs.db
+ehthumbs.db
+desktop.ini
 
 # ── IDE ───────────────────────────────────────────────────────
 .idea/
 .vscode/
 *.swp
+*.swo
+*~
 
-# ── Claude Code local settings ────────────────────────────────
+# ── Claude Code ───────────────────────────────────────────────
 .claude/settings.local.json
