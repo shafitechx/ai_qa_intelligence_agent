@@ -21,7 +21,7 @@ async def analyze_page(request: Request) -> HTMLResponse:
 async def run_analysis(
     request: Request,
     ticket_id: str = Form(...),
-    post_to_jira: str = Form("on"),
+    post_to_jira: str = Form("off"),
 ) -> HTMLResponse:
     ticket_id = ticket_id.strip().upper()
     import re
