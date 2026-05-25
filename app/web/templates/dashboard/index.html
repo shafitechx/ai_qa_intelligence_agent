@@ -87,7 +87,10 @@
       <div class="flex items-center gap-2 mb-4">
         <input type="checkbox" name="post_to_jira" id="push_jira" value="on" checked
           class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-        <label for="push_jira" class="text-sm text-slate-600">Push report to Jira</label>
+        <label for="push_jira" class="text-sm text-slate-600">
+          Push to Jira
+          <span class="text-slate-400">(always posts to User Story level)</span>
+        </label>
       </div>
       <button type="submit" :disabled="loading"
         class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition-colors">
@@ -112,7 +115,7 @@
             {{ r.ticket_id }}
           </span>
           {% if r.parent_ticket_id %}
-          <span class="text-xs text-slate-400">→ {{ r.parent_ticket_id }}</span>
+          <span class="text-xs text-slate-400">parent: {{ r.parent_ticket_id }}</span>
           {% endif %}
         </div>
         <div class="flex items-center gap-3 shrink-0">
@@ -123,7 +126,17 @@
           </span>
           {% endif %}
           {% if r.jira_pushed %}
-          <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">pushed</span>
+            {% if r.jira_posted_to and r.jira_posted_to != r.ticket_id %}
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"
+                  title="QA report posted to User Story {{ r.jira_posted_to }}">
+              → US: {{ r.jira_posted_to }}
+            </span>
+            {% else %}
+            <span class="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700"
+                  title="QA report posted to this ticket">
+              → Jira
+            </span>
+            {% endif %}
           {% endif %}
           <span class="text-xs text-slate-400">
             {{ r.created_at.strftime('%d %b %H:%M') if r.created_at else '' }}

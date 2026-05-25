@@ -77,6 +77,7 @@ def _report_to_dict(row) -> dict:
         "id":              row.id,
         "ticket_id":       row.ticket_id,
         "parent_ticket_id":row.parent_ticket_id,
+        "jira_posted_to":  row.jira_posted_to,
         "provider":        row.provider,
         "jira_pushed":     row.jira_pushed,
         "created_at":      row.created_at,
