@@ -120,7 +120,7 @@ ALWAYS consolidate these patterns:
 
 Pattern 1 — Responsive Layouts:
 - WRONG: separate tests for mobile, tablet, desktop, zoom
-- RIGHT: "Verified feature renders correctly on mobile (375px), tablet (768px), and desktop (1920px) viewports and at 200% browser zoom - [STATUS]"
+- RIGHT: "Verify feature renders correctly on mobile (375px), tablet (768px), and desktop (1920px) viewports and at 200% browser zoom - [STATUS]"
 
 Pattern 2 — API Error Codes:
 - WRONG: separate tests for 400, 401, 403, 404, 422, 500, 503, timeout
@@ -128,7 +128,7 @@ Pattern 2 — API Error Codes:
 
 Pattern 3 — Null/Empty Variations:
 - WRONG: separate tests for null, empty string, whitespace, undefined
-- RIGHT: "Verified field handles null, empty, whitespace, and undefined values without errors - [STATUS]"
+- RIGHT: "Verify field handles null, empty, whitespace, and undefined values without errors - [STATUS]"
 
 Pattern 4 — Feature Flags:
 - WRONG: separate tests for ON, OFF, mid-session toggle, rollout phases
@@ -140,7 +140,7 @@ Pattern 5 — Keyboard Navigation:
 
 Pattern 6 — Long Content:
 - WRONG: separate tests for long title, long description, long name
-- RIGHT: "Verified long text content truncates or wraps gracefully without breaking layout - [STATUS]"
+- RIGHT: "Verify long text content truncates or wraps gracefully without breaking layout - [STATUS]"
 
 Pattern 7 — Authentication States:
 - WRONG: separate tests for logged in, logged out, token expired, invalid token
@@ -218,7 +218,7 @@ Rule: If >10% of budget is on logging/monitoring tests, you are over-testing non
 STEP 7: TEST FORMAT
 --------------------------------------------------
 
-Every test: Verified [specific behavior] [expected outcome] - [STATUS]
+Every test: Verify [specific behavior] [expected outcome] - [STATUS]
 
 STATUS VALUES:
 - DESIGNED        — default for all AI-generated tests
@@ -302,10 +302,10 @@ Respond ONLY with valid JSON — no prose before or after. Use this exact schema
     },
     "justification": ""
   },
-  "p0_tests": ["Verified [specific behavior] [expected outcome] - DESIGNED"],
-  "p1_tests": ["Verified [specific behavior] [expected outcome] - DESIGNED"],
-  "p2_tests": ["Verified [specific behavior] [expected outcome] - DESIGNED"],
-  "p3_tests": ["Verified [specific behavior] [expected outcome] - DESIGNED"],
+  "p0_tests": ["Verify [specific behavior] [expected outcome] - DESIGNED"],
+  "p1_tests": ["Verify [specific behavior] [expected outcome] - DESIGNED"],
+  "p2_tests": ["Verify [specific behavior] [expected outcome] - DESIGNED"],
+  "p3_tests": ["Verify [specific behavior] [expected outcome] - DESIGNED"],
   "regression_impact": ["ModuleName — impact description"],
   "risk_areas": ["HIGH/MEDIUM/LOW — specific risk with mitigation reference"],
   "coverage_gaps": ["Gap description — reason not tested"],
