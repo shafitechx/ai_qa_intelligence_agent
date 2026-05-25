@@ -76,11 +76,35 @@ async def ticket_detail(request: Request, report_id: str) -> HTMLResponse:
     return await render(request, "tickets/detail.html", {"report": report})
 
 
+@router.post("/{report_id}/save")
+async def save_report(request: Request, report_id: str) -> JSONResponse:
+    """Save edited report markdown to the database (local only, no Jira)."""
+    body      = await request.json()
+    report_md = (body.get("report_md") or "").strip()
+    if not report_md:
+        return JSONResponse({"success": False, "error": "No content provided"}, status_code=400)
+
+    try:
+        from sqlalchemy import select
+        from app.db.session import AsyncSessionLocal
+        from app.db.models import QAReport
+
+        async with AsyncSessionLocal() as db:
+            r   = await db.execute(select(QAReport).where(QAReport.id == report_id))
+            row = r.scalar_one_or_none()
+            if not row:
+                return JSONResponse({"success": False, "error": "Report not found"}, status_code=404)
+            row.report_md = report_md
+            await db.commit()
+    except Exception as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
+
+    return JSONResponse({"success": True})
+
+
 @router.post("/{report_id}/push-to-jira")
 async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
-    body        = await request.json()
-    report_md   = (body.get("report_md") or "").strip()
-
+    """Push the saved report to Jira. Always posts to User Story level."""
     # ── Load report from DB ───────────────────────────────────────────────
     try:
         from sqlalchemy import select
@@ -96,12 +120,10 @@ async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
     if not row:
         return JSONResponse({"success": False, "error": "Report not found"}, status_code=404)
 
-    ticket_id      = row.ticket_id
-    content        = report_md or row.report_md or ""
-    use_structured = not report_md and row.report_json  # unchanged → use structured ADF
+    ticket_id = row.ticket_id
 
     # ── Resolve posting target ────────────────────────────────────────────
-    target = row.jira_posted_to  # reuse previously resolved target if available
+    target = row.jira_posted_to
     if not target:
         try:
             from app.integrations.jira.utils import fetch_ticket
@@ -121,10 +143,10 @@ async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
             "error": "Cannot push: ticket is an Epic or a sub-task with no User Story parent.",
         }, status_code=400)
 
-    # ── Push to Jira ──────────────────────────────────────────────────────
+    # ── Push saved report to Jira ─────────────────────────────────────────
     try:
         from app.integrations.jira.utils import push_qa_report
-        report_payload = row.report_json if use_structured else content
+        report_payload = row.report_json if row.report_json else (row.report_md or "")
         comment_id = await push_qa_report(ticket_id, report_payload, target_id=target)
     except Exception as exc:
         return JSONResponse({"success": False, "error": f"Jira push failed: {exc}"}, status_code=500)
@@ -136,8 +158,8 @@ async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
         from app.db.models import QAReport
 
         async with AsyncSessionLocal() as db:
-            r2   = await db.execute(select(QAReport).where(QAReport.id == report_id))
-            rep  = r2.scalar_one_or_none()
+            r2  = await db.execute(select(QAReport).where(QAReport.id == report_id))
+            rep = r2.scalar_one_or_none()
             if rep:
                 rep.jira_pushed     = True
                 rep.jira_comment_id = comment_id
