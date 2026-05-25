@@ -17,13 +17,31 @@
         {{ report.provider }}
       </span>
       {% endif %}
-      {% if report.jira_pushed %}
-      <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700">
+
+      <!-- Push status badge (updated dynamically by Alpine) -->
+      <span id="push-badge"
+        {% if report.jira_pushed %}
+        class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700"
+        {% else %}
+        class="hidden"
+        {% endif %}>
         <svg class="h-3 w-3" fill="none" viewBox="0 0 24 24" stroke-width="2.5" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5"/>
         </svg>
-        Pushed to Jira{% if report.jira_posted_to %} ({{ report.jira_posted_to }}){% endif %}
+        Pushed to Jira
+        <span id="push-badge-target">{% if report.jira_posted_to %}({{ report.jira_posted_to }}){% endif %}</span>
       </span>
+
+      <!-- Push to Jira button -->
+      {% if report.report_md %}
+      <button id="open-push-panel"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold
+               bg-indigo-600 hover:bg-indigo-700 text-white transition-colors">
+        <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15m0-3l-3-3m0 0l-3 3m3-3V15"/>
+        </svg>
+        {% if report.jira_pushed %}Re-push to Jira{% else %}Push to Jira{% endif %}
+      </button>
       {% endif %}
     </div>
   </div>
@@ -31,6 +49,52 @@
 {% endblock %}
 
 {% block content %}
+
+<!-- Push to Jira panel -->
+{% if report.report_md %}
+<div id="push-panel" class="hidden mb-6 bg-white rounded-xl border border-indigo-200 shadow-sm overflow-hidden">
+  <div class="flex items-center justify-between px-6 py-4 bg-indigo-50 border-b border-indigo-100">
+    <div>
+      <h2 class="font-semibold text-indigo-900">Push to Jira</h2>
+      <p class="text-xs text-indigo-600 mt-0.5">Review and optionally edit the report before pushing. Always posts to User Story level.</p>
+    </div>
+    <button id="close-push-panel" class="text-indigo-400 hover:text-indigo-700 transition-colors">
+      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/>
+      </svg>
+    </button>
+  </div>
+  <div class="p-6">
+    <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wide mb-2">Report Content (editable)</label>
+    <textarea id="push-report-md" rows="28"
+      class="w-full rounded-lg border border-slate-300 px-4 py-3 text-xs font-mono text-slate-800
+             focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition resize-y">{{ report.report_md }}</textarea>
+
+    <div class="flex items-center justify-between mt-4">
+      <div id="push-feedback" class="text-sm"></div>
+      <div class="flex items-center gap-3">
+        <button id="close-push-panel-2"
+          class="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 border border-slate-300 hover:border-slate-400 transition-colors">
+          Cancel
+        </button>
+        <button id="do-push"
+          class="inline-flex items-center gap-2 px-5 py-2 rounded-lg text-sm font-semibold
+                 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white transition-colors">
+          <svg id="push-icon" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15m0-3l-3-3m0 0l-3 3m3-3V15"/>
+          </svg>
+          <svg id="push-spinner" class="h-4 w-4 animate-spin hidden" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+          </svg>
+          <span id="push-btn-text">Push to Jira</span>
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <!-- Meta row -->
 <div class="flex flex-wrap gap-4 mb-6 text-sm text-slate-500">
   {% if report.parent_ticket_id %}
@@ -87,10 +151,89 @@
 
 {% block scripts %}
 <script>
+  // Render markdown
   const raw = document.getElementById('report-md');
   const out = document.getElementById('report-rendered');
   if (raw && out) {
     out.innerHTML = marked.parse(raw.textContent || raw.innerText);
+  }
+
+  // Push to Jira panel
+  const REPORT_ID = {{ report.id | tojson }};
+
+  const openBtn    = document.getElementById('open-push-panel');
+  const panel      = document.getElementById('push-panel');
+  const closeBtn   = document.getElementById('close-push-panel');
+  const closeBtn2  = document.getElementById('close-push-panel-2');
+  const doBtn      = document.getElementById('do-push');
+  const textarea   = document.getElementById('push-report-md');
+  const feedback   = document.getElementById('push-feedback');
+  const pushIcon   = document.getElementById('push-icon');
+  const spinner    = document.getElementById('push-spinner');
+  const btnText    = document.getElementById('push-btn-text');
+  const badge      = document.getElementById('push-badge');
+  const badgeTarget = document.getElementById('push-badge-target');
+
+  function openPanel() {
+    panel.classList.remove('hidden');
+    panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    feedback.textContent = '';
+    feedback.className = 'text-sm';
+  }
+
+  function closePanel() {
+    panel.classList.add('hidden');
+  }
+
+  if (openBtn)   openBtn.addEventListener('click', openPanel);
+  if (closeBtn)  closeBtn.addEventListener('click', closePanel);
+  if (closeBtn2) closeBtn2.addEventListener('click', closePanel);
+
+  if (doBtn) {
+    doBtn.addEventListener('click', async () => {
+      doBtn.disabled = true;
+      pushIcon.classList.add('hidden');
+      spinner.classList.remove('hidden');
+      btnText.textContent = 'Pushing…';
+      feedback.textContent = '';
+      feedback.className = 'text-sm';
+
+      try {
+        const resp = await fetch(`/tickets/${REPORT_ID}/push-to-jira`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ report_md: textarea.value }),
+        });
+        const data = await resp.json();
+
+        if (data.success) {
+          feedback.textContent = `✓ Report pushed to Jira ticket ${data.posted_to}`;
+          feedback.className = 'text-sm text-emerald-700 font-medium';
+          btnText.textContent = 'Push to Jira';
+          // Update header badge
+          if (badge) {
+            badge.classList.remove('hidden');
+            badge.className = 'inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-emerald-100 text-emerald-700';
+            if (badgeTarget) badgeTarget.textContent = `(${data.posted_to})`;
+          }
+          if (openBtn) openBtn.textContent = 'Re-push to Jira';
+          // Auto-close after 2s
+          setTimeout(closePanel, 2000);
+        } else {
+          feedback.textContent = `✗ ${data.error || 'Push failed'}`;
+          feedback.className = 'text-sm text-red-700 font-medium';
+          btnText.textContent = 'Push to Jira';
+        }
+      } catch (e) {
+        feedback.textContent = `✗ Network error: ${e.message}`;
+        feedback.className = 'text-sm text-red-700 font-medium';
+        btnText.textContent = 'Push to Jira';
+      } finally {
+        doBtn.disabled = false;
+        pushIcon.classList.remove('hidden');
+        spinner.classList.add('hidden');
+      }
+    });
   }
 </script>
 {% endblock %}

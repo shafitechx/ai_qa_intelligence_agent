@@ -2,7 +2,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.web.flash import set_flash
 from app.web.templates_config import render
@@ -74,6 +74,79 @@ async def ticket_detail(request: Request, report_id: str) -> HTMLResponse:
         return RedirectResponse("/tickets", status_code=302)
 
     return await render(request, "tickets/detail.html", {"report": report})
+
+
+@router.post("/{report_id}/push-to-jira")
+async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
+    body        = await request.json()
+    report_md   = (body.get("report_md") or "").strip()
+
+    # ── Load report from DB ───────────────────────────────────────────────
+    try:
+        from sqlalchemy import select
+        from app.db.session import AsyncSessionLocal
+        from app.db.models import QAReport
+
+        async with AsyncSessionLocal() as db:
+            r   = await db.execute(select(QAReport).where(QAReport.id == report_id))
+            row = r.scalar_one_or_none()
+    except Exception as exc:
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
+
+    if not row:
+        return JSONResponse({"success": False, "error": "Report not found"}, status_code=404)
+
+    ticket_id      = row.ticket_id
+    content        = report_md or row.report_md or ""
+    use_structured = not report_md and row.report_json  # unchanged → use structured ADF
+
+    # ── Resolve posting target ────────────────────────────────────────────
+    target = row.jira_posted_to  # reuse previously resolved target if available
+    if not target:
+        try:
+            from app.integrations.jira.utils import fetch_ticket
+            from app.agents.qa_agent import _resolve_post_target
+            ticket_data = await fetch_ticket(ticket_id)
+            target = _resolve_post_target(
+                ticket_id,
+                ticket_data.get("issue_type", ""),
+                ticket_data.get("parent"),
+            )
+        except Exception as exc:
+            return JSONResponse({"success": False, "error": f"Jira fetch failed: {exc}"}, status_code=500)
+
+    if not target:
+        return JSONResponse({
+            "success": False,
+            "error": "Cannot push: ticket is an Epic or a sub-task with no User Story parent.",
+        }, status_code=400)
+
+    # ── Push to Jira ──────────────────────────────────────────────────────
+    try:
+        from app.integrations.jira.utils import push_qa_report
+        report_payload = row.report_json if use_structured else content
+        comment_id = await push_qa_report(ticket_id, report_payload, target_id=target)
+    except Exception as exc:
+        return JSONResponse({"success": False, "error": f"Jira push failed: {exc}"}, status_code=500)
+
+    # ── Update DB ─────────────────────────────────────────────────────────
+    try:
+        from sqlalchemy import select
+        from app.db.session import AsyncSessionLocal
+        from app.db.models import QAReport
+
+        async with AsyncSessionLocal() as db:
+            r2   = await db.execute(select(QAReport).where(QAReport.id == report_id))
+            rep  = r2.scalar_one_or_none()
+            if rep:
+                rep.jira_pushed     = True
+                rep.jira_comment_id = comment_id
+                rep.jira_posted_to  = target
+                await db.commit()
+    except Exception:
+        pass
+
+    return JSONResponse({"success": True, "posted_to": target, "comment_id": comment_id})
 
 
 def _report_to_dict(row, include_md: bool = False) -> dict:
