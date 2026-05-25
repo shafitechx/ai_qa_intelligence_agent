@@ -138,23 +138,23 @@ async def push_comment(ticket_id: str, body: str) -> str:
 async def push_qa_report(
     ticket_id: str,
     report: "str | dict",
-    parent: "dict | None" = None,
+    target_id: "str | None" = None,
 ) -> str:
     """
     Post a QA Intelligence Report as a Jira comment using ADF (API v3).
     ADF is Jira Cloud's native format — never breaks Checklist or other plugins.
     No Claude token consumed. Returns the new comment ID.
 
-    If the ticket has a parent, posts to the parent ticket with a clickable
-    child ticket reference at the top.
+    target_id: the resolved User Story ticket to post to. If None or same as
+    ticket_id, posts to ticket_id itself with no child-ticket reference header.
     """
     from app.qa_engine.formatter import format_qa_adf
 
-    parent_id = (parent or {}).get("id")
-    target_id = parent_id if parent_id else ticket_id
+    actual_target = target_id if target_id else ticket_id
+    is_child      = actual_target != ticket_id
 
-    child_ticket_id  = ticket_id if parent_id else None
-    child_ticket_url = f"{settings.jira_url}/browse/{ticket_id}" if parent_id else None
+    child_ticket_id  = ticket_id if is_child else None
+    child_ticket_url = f"{settings.jira_url}/browse/{ticket_id}" if is_child else None
 
     if isinstance(report, dict):
         adf = format_qa_adf(report, child_ticket_id=child_ticket_id, child_ticket_url=child_ticket_url)
@@ -179,7 +179,7 @@ async def push_qa_report(
                 })
         adf = {"version": 1, "type": "doc", "content": paragraphs}
 
-    return await _post_adf_comment(target_id, adf)
+    return await _post_adf_comment(actual_target, adf)
 
 
 async def _post_adf_comment(ticket_id: str, adf_body: dict) -> str:

@@ -8,6 +8,44 @@ from app.qa_engine.engine import QAIntelligenceEngine
 
 log = structlog.get_logger()
 
+# Jira issue type names that count as a User Story (post target)
+_STORY_TYPES  = {"story", "user story"}
+# Jira issue type names that are Epics (never post here)
+_EPIC_TYPES   = {"epic"}
+
+
+def _resolve_post_target(ticket_id: str, issue_type: str, parent: dict | None) -> str | None:
+    """
+    Return the Jira ticket ID that should receive the QA comment, or None to skip.
+
+    Rule: QA coverage always lands on a User Story — never on an Epic or sub-task.
+      - US ticket               → post to itself
+      - Sub-task, US parent     → post to parent US
+      - Sub-task, Epic parent   → skip (no US to target)
+      - Epic ticket             → skip
+      - Unknown type            → post to itself (safe fallback)
+    """
+    norm_type   = (issue_type or "").strip().lower()
+    parent_type = (parent or {}).get("type", "").strip().lower()
+
+    if norm_type in _EPIC_TYPES:
+        log.info("qa_agent.post_target.skipped", ticket=ticket_id, reason="ticket_is_epic")
+        return None
+
+    if norm_type in _STORY_TYPES:
+        return ticket_id
+
+    # Sub-task (or any child issue type)
+    if parent_type in _STORY_TYPES:
+        return parent["id"]
+
+    if parent_type in _EPIC_TYPES:
+        log.info("qa_agent.post_target.skipped", ticket=ticket_id, reason="subtask_parent_is_epic")
+        return None
+
+    # Unknown type with no parent — post to itself
+    return ticket_id
+
 _retriever: RAGRetriever | None = None
 _context_builder: AIContextBuilder | None = None
 _qa_engine: QAIntelligenceEngine | None = None
@@ -74,13 +112,21 @@ class QAIntelligenceAgent:
 
         # Step 6 — Optionally post back to Jira
         if post_to_jira:
-            parent = ticket_data.get("parent")
-            comment_id = await push_qa_report(ticket_id, result, parent=parent)
-            target = parent["id"] if parent else ticket_id
-            log.info("qa_agent.comment.posted", ticket=ticket_id, posted_to=target, comment_id=comment_id)
-            result["jira_comment_id"] = comment_id
-            result["jira_comment_posted_to"] = target
-            await self._mark_pushed(ticket_id, comment_id, target)
+            target = _resolve_post_target(
+                ticket_id,
+                ticket_data.get("issue_type", ""),
+                ticket_data.get("parent"),
+            )
+            if target is None:
+                log.info("qa_agent.comment.skipped", ticket=ticket_id,
+                         issue_type=ticket_data.get("issue_type"))
+                result["jira_comment_posted_to"] = None
+            else:
+                comment_id = await push_qa_report(ticket_id, result, target_id=target)
+                log.info("qa_agent.comment.posted", ticket=ticket_id, posted_to=target, comment_id=comment_id)
+                result["jira_comment_id"] = comment_id
+                result["jira_comment_posted_to"] = target
+                await self._mark_pushed(ticket_id, comment_id, target)
 
         result["_duration"] = duration
         return result
