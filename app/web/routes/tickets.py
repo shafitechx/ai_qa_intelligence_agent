@@ -1,12 +1,14 @@
 from datetime import datetime
 from pathlib import Path
 
+import structlog
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 from app.web.flash import set_flash
 from app.web.templates_config import render
 
+log = structlog.get_logger()
 router = APIRouter()
 
 
@@ -26,8 +28,8 @@ async def tickets_list(request: Request, q: str = "") -> HTMLResponse:
             r = await db.execute(stmt)
             rows = r.scalars().all()
             reports = [_report_to_dict(row) for row in rows]
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("tickets.list.db_error", error=str(exc))
 
     if not reports:
         reports = _scan_md_files(q)
@@ -49,8 +51,8 @@ async def ticket_detail(request: Request, report_id: str) -> HTMLResponse:
             row = r.scalar_one_or_none()
             if row:
                 report = _report_to_dict(row, include_md=True)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("tickets.detail.db_error", report_id=report_id, error=str(exc))
 
     # Fallback: treat report_id as a ticket_id and load the .md file
     if not report:
