@@ -1,4 +1,4 @@
-# QA Intelligence Report — BLT-1121
+﻿# QA Intelligence Report — BLT-1121
 
 **Ticket:** BLT-1121 — [CY] Security: update protobufjs in cyborg-node to fix critical arbitrary code execution
 **Type:** Technical Story | **Status:** UAT Testing | **PR:** MERGED
@@ -99,89 +99,89 @@
 ### Security Verification
 
 ```
-Verified npm audit returns 0 critical vulnerabilities in cyborg-node - PASS
-Verified npm audit returns 0 high severity vulnerabilities in cyborg-node - PASS
-Verified protobufjs installed version is patched (>=7.2.5 or >=6.11.4) - PASS
-Verified @opentelemetry/sdk-node version is 0.218.0 in package-lock.json - PASS
-Verified axios installed version is >=1.6.0 - PASS
-Verified lodash installed version is >=4.17.21 - PASS
-Verified path-to-regexp has no vulnerable version anywhere in the dependency tree - PASS
+Verify npm audit returns 0 critical vulnerabilities in cyborg-node - PASS
+Verify npm audit returns 0 high severity vulnerabilities in cyborg-node - PASS
+Verify protobufjs installed version is patched (>=7.2.5 or >=6.11.4) - PASS
+Verify @opentelemetry/sdk-node version is 0.218.0 in package-lock.json - PASS
+Verify axios installed version is >=1.6.0 - PASS
+Verify lodash installed version is >=4.17.21 - PASS
+Verify path-to-regexp has no vulnerable version anywhere in the dependency tree - PASS
 ```
 
 ### Service Health
 
 ```
-Verified cyborg-node starts without crash or unhandled promise rejection - PASS
-Verified GET /health returns HTTP 200 after deployment - PASS
-Verified no MODULE_NOT_FOUND errors appear in startup logs - PASS
-Verified process exits cleanly on SIGTERM with no hanging handles - PASS
+Verify cyborg-node starts without crash or unhandled promise rejection - PASS
+Verify GET /health returns HTTP 200 after deployment - PASS
+Verify no MODULE_NOT_FOUND errors appear in startup logs - PASS
+Verify process exits cleanly on SIGTERM with no hanging handles - PASS
 ```
 
 ### Protobuf Message Handling
 
 ```
-Verified valid protobuf binary message is decoded correctly by cyborg-node - PASS
-Verified cyborg-node encodes and sends protobuf message accepted by downstream service - PASS
-Verified malformed/truncated protobuf payload returns handled error, service does not crash - PASS
-Verified malformed protobuf payload does not trigger arbitrary code execution - PASS
-Verified protobuf message at upper size limit is processed within timeout - PASS
-Verified proto field numbers and types are backwards-compatible with downstream contracts - PASS
+Verify valid protobuf binary message is decoded correctly by cyborg-node - PASS
+Verify cyborg-node encodes and sends protobuf message accepted by downstream service - PASS
+Verify malformed/truncated protobuf payload returns handled error, service does not crash - PASS
+Verify malformed protobuf payload does not trigger arbitrary code execution - PASS
+Verify protobuf message at upper size limit is processed within timeout - PASS
+Verify proto field numbers and types are backwards-compatible with downstream contracts - PASS
 ```
 
 ### HTTP Routing (path-to-regexp)
 
 ```
-Verified all existing API routes return correct HTTP responses post-patch - PASS
-Verified parameterised route /resource/:id extracts path param correctly - PASS
-Verified wildcard/catch-all routes match and execute handler - PASS
-Verified unknown route returns 404 with no stack trace in response body - PASS
-Verified pathologically long path segment does not hang process (ReDoS guard, resolves < 200ms) - PASS
+Verify all existing API routes return correct HTTP responses post-patch - PASS
+Verify parameterised route /resource/:id extracts path param correctly - PASS
+Verify wildcard/catch-all routes match and execute handler - PASS
+Verify unknown route returns 404 with no stack trace in response body - PASS
+Verify pathologically long path segment does not hang process (ReDoS guard, resolves < 200ms) - PASS
 ```
 
 ### HTTP Client — axios
 
 ```
-Verified outbound GET request to internal service succeeds and response is parsed correctly - PASS
-Verified outbound POST with JSON body is serialised and received correctly by downstream - PASS
-Verified slow downstream triggers timeout, error handled gracefully, process does not hang - PASS
-Verified 500 from downstream is caught and returned as meaningful error, not swallowed - PASS
-Verified auth and correlation ID headers are forwarded correctly on outbound requests - PASS
+Verify outbound GET request to internal service succeeds and response is parsed correctly - PASS
+Verify outbound POST with JSON body is serialised and received correctly by downstream - PASS
+Verify slow downstream triggers timeout, error handled gracefully, process does not hang - PASS
+Verify 500 from downstream is caught and returned as meaningful error, not swallowed - PASS
+Verify auth and correlation ID headers are forwarded correctly on outbound requests - PASS
 ```
 
 ### Prototype Pollution Guards
 
 ```
-Verified crafted payload through axios does not mutate Object.prototype - PASS
-Verified crafted payload through lodash merge/assign does not mutate Object.prototype - PASS
-Verified user-controlled input cannot reach Object.prototype via protobuf parsing path - PASS
+Verify crafted payload through axios does not mutate Object.prototype - PASS
+Verify crafted payload through lodash merge/assign does not mutate Object.prototype - PASS
+Verify user-controlled input cannot reach Object.prototype via protobuf parsing path - PASS
 ```
 
 ### OpenTelemetry Observability
 
 ```
-Verified GET /metrics returns HTTP 200 with Prometheus text/plain format - PASS
-Verified malformed HTTP request to /metrics endpoint does not crash the service - PASS
-Verified traceparent header is propagated on outbound requests - PASS
-Verified spans appear in tracing backend with correct service name and attributes - PASS
-Verified no OpenTelemetry deprecation errors in startup logs after sdk-node upgrade - PASS
+Verify GET /metrics returns HTTP 200 with Prometheus text/plain format - PASS
+Verify malformed HTTP request to /metrics endpoint does not crash the service - PASS
+Verify traceparent header is propagated on outbound requests - PASS
+Verify spans appear in tracing backend with correct service name and attributes - PASS
+Verify no OpenTelemetry deprecation errors in startup logs after sdk-node upgrade - PASS
 ```
 
 ### End-to-End Regression
 
 ```
-Verified primary cyborg-node business flow completes successfully end-to-end - PASS
-Verified valid credentials return 200, invalid credentials return 401 or 403 - PASS
-Verified inter-service call through cyborg-node returns correctly composed response - PASS
-Verified downstream failure is surfaced as meaningful error with correct HTTP status - PASS
-Verified 20 concurrent requests all respond correctly with no race condition crashes - PASS
+Verify primary cyborg-node business flow completes successfully end-to-end - PASS
+Verify valid credentials return 200, invalid credentials return 401 or 403 - PASS
+Verify inter-service call through cyborg-node returns correctly composed response - PASS
+Verify downstream failure is surfaced as meaningful error with correct HTTP status - PASS
+Verify 20 concurrent requests all respond correctly with no race condition crashes - PASS
 ```
 
 ### Non-Functional
 
 ```
-Verified p95 response time on primary endpoint is within 10% of pre-patch baseline - PASS
-Verified idle memory (RSS/heap) is within 20% of pre-patch baseline - PASS
-Verified heap does not grow unboundedly under 5-minute load test - PASS
+Verify p95 response time on primary endpoint is within 10% of pre-patch baseline - PASS
+Verify idle memory (RSS/heap) is within 20% of pre-patch baseline - PASS
+Verify heap does not grow unboundedly under 5-minute load test - PASS
 ```
 
 ---

@@ -1066,16 +1066,16 @@ The system should:
 The generated output MUST follow this format:
 
 ```plaintext
-Verified [test-case] - PASS
+Verify [test-case] - PASS
 ```
 
 Example:
 
 ```plaintext
-Verified export button visibility for admin users - PASS
-Verified CSV export downloads successfully - PASS
-Verified unauthorized users cannot access export functionality - PASS
-Verified empty dataset export handling - PASS
+Verify export button visibility for admin users - PASS
+Verify CSV export downloads successfully - PASS
+Verify unauthorized users cannot access export functionality - PASS
+Verify empty dataset export handling - PASS
 ```
 
 ---

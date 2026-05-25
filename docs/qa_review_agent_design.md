@@ -138,7 +138,7 @@ RULES:
 - Never approve if a HIGH risk area has no test case
 - Never approve if any AC point has zero coverage
 - Never add invented components — only use entities from evidence provided
-- Patches use same format: "Verified [scenario] - DESIGNED"
+- Patches use same format: "Verify [scenario] - DESIGNED"
 - If Groq confidence was < 0.5: do not patch, set approved: false (needs full regeneration)
 ```
 

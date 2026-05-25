@@ -1,4 +1,4 @@
-# QA Intelligence Report — BT-8759
+﻿# QA Intelligence Report — BT-8759
 
 **Ticket:** BT-8759 — [CY] Add initial SMS string for each language
 **Type:** Sub-task | **Status:** Awaiting Deployment to UAT | **PR:** MERGED
@@ -54,54 +54,54 @@ Strings confirmed (from BT-8759 comments, approved by Jacqueline Statten):
 
 ## Functional Coverage
 
-Verified recruiter initiates conversation with French-preferred candidate → SMS arrives in French - PASS
-Verified recruiter initiates conversation with Dutch-preferred candidate → SMS arrives in Dutch - PASS
-Verified recruiter initiates conversation with English-preferred candidate → SMS arrives in English - PASS
-Verified French recruiter initiating with English candidate → SMS still arrives in English (candidate language wins) - PASS
-Verified English recruiter initiating with French candidate → SMS arrives in French (candidate language wins) - PASS
-Verified the Cypher string key is now Community type (not Bench) in the Cypher configuration - PASS
-Verified all three language strings are present and active in Cypher - PASS
-Verified %(tenant)s renders correctly as the actual tenant name in English SMS - PASS
-Verified %(tenant)s renders correctly as the actual tenant name in French SMS - PASS
-Verified %(tenant)s renders correctly as the actual tenant name in Dutch SMS - PASS
-Verified French translation matches approved string from BT-8759 comment - PASS
-Verified Dutch translation matches approved string from BT-8759 comment - PASS
+Verify recruiter initiates conversation with French-preferred candidate → SMS arrives in French - PASS
+Verify recruiter initiates conversation with Dutch-preferred candidate → SMS arrives in Dutch - PASS
+Verify recruiter initiates conversation with English-preferred candidate → SMS arrives in English - PASS
+Verify French recruiter initiating with English candidate → SMS still arrives in English (candidate language wins) - PASS
+Verify English recruiter initiating with French candidate → SMS arrives in French (candidate language wins) - PASS
+Verify the Cypher string key is now Community type (not Bench) in the Cypher configuration - PASS
+Verify all three language strings are present and active in Cypher - PASS
+Verify %(tenant)s renders correctly as the actual tenant name in English SMS - PASS
+Verify %(tenant)s renders correctly as the actual tenant name in French SMS - PASS
+Verify %(tenant)s renders correctly as the actual tenant name in Dutch SMS - PASS
+Verify French translation matches approved string from BT-8759 comment - PASS
+Verify Dutch translation matches approved string from BT-8759 comment - PASS
 
 ---
 
 ## Validation Coverage
 
-Verified candidate with no language preference set → SMS falls back to English (or tenant default) — no crash - PASS
-Verified candidate with unsupported language preference → graceful fallback, no blank SMS - PASS
-Verified HTML tag <span translate='no'> does NOT appear in delivered SMS — plain text only - PASS
-Verified tenant name with special characters (e.g. ampersand, apostrophe) renders correctly in all three languages - PASS
-Verified tenant name with spaces renders correctly — no truncation or encoding issue - PASS
-Verified French accented characters (é, â, è, à, ù) render correctly in the SMS — no garbling or encoding issues - PASS
-Verified Dutch characters (ë, ö, ü, é) render correctly in the SMS — no garbling or encoding issues - PASS
-Verified STOP keyword is present and actionable in the French SMS - PASS
-Verified STOP keyword is present and actionable in the Dutch SMS - PASS
-Verified HELP keyword is present and actionable in the French SMS (AIDE) - PASS
-Verified HELP keyword is present and actionable in the Dutch SMS (HELP) - PASS
-Verified a tenant with only English enabled still sends the English opt-in message — no regression - PASS
-Verified a tenant with English + French enabled correctly routes based on candidate preference - PASS
-Verified a tenant with English + Dutch enabled correctly routes based on candidate preference - PASS
-Verified %(tenant)s is not left as a raw placeholder in the delivered SMS — interpolation never fails silently - PASS
+Verify candidate with no language preference set → SMS falls back to English (or tenant default) — no crash - PASS
+Verify candidate with unsupported language preference → graceful fallback, no blank SMS - PASS
+Verify HTML tag <span translate='no'> does NOT appear in delivered SMS — plain text only - PASS
+Verify tenant name with special characters (e.g. ampersand, apostrophe) renders correctly in all three languages - PASS
+Verify tenant name with spaces renders correctly — no truncation or encoding issue - PASS
+Verify French accented characters (é, â, è, à, ù) render correctly in the SMS — no garbling or encoding issues - PASS
+Verify Dutch characters (ë, ö, ü, é) render correctly in the SMS — no garbling or encoding issues - PASS
+Verify STOP keyword is present and actionable in the French SMS - PASS
+Verify STOP keyword is present and actionable in the Dutch SMS - PASS
+Verify HELP keyword is present and actionable in the French SMS (AIDE) - PASS
+Verify HELP keyword is present and actionable in the Dutch SMS (HELP) - PASS
+Verify a tenant with only English enabled still sends the English opt-in message — no regression - PASS
+Verify a tenant with English + French enabled correctly routes based on candidate preference - PASS
+Verify a tenant with English + Dutch enabled correctly routes based on candidate preference - PASS
+Verify %(tenant)s is not left as a raw placeholder in the delivered SMS — interpolation never fails silently - PASS
 
 ---
 
 ## API Coverage
 
-Verified filter-candidate API returns preferred_language field for French candidate - PASS
-Verified filter-candidate API returns preferred_language field for Dutch candidate - PASS
-Verified filter-candidate API returns null/empty for candidate with no language preference - PASS
-Verified filter-candidate returns preferred_language for all candidates in paginated response - PASS
-Verified filter-candidate backward compatibility — preferred_language field does not break existing consumers - PASS
-Verified API returns 401 when Authorization token is missing - PASS
-Verified API returns 401 when Authorization token is expired - PASS
-Verified API returns error codes when x-tenant header is missing - PASS
-Verified API returns error codes when invalid x-tenant is given - PASS
-Verified API returns error codes when x-spa-type header is missing - PASS
-Verified API returns error codes when invalid x-spa-type is given - PASS
+Verify filter-candidate API returns preferred_language field for French candidate - PASS
+Verify filter-candidate API returns preferred_language field for Dutch candidate - PASS
+Verify filter-candidate API returns null/empty for candidate with no language preference - PASS
+Verify filter-candidate returns preferred_language for all candidates in paginated response - PASS
+Verify filter-candidate backward compatibility — preferred_language field does not break existing consumers - PASS
+Verify API returns 401 when Authorization token is missing - PASS
+Verify API returns 401 when Authorization token is expired - PASS
+Verify API returns error codes when x-tenant header is missing - PASS
+Verify API returns error codes when invalid x-tenant is given - PASS
+Verify API returns error codes when x-spa-type header is missing - PASS
+Verify API returns error codes when invalid x-spa-type is given - PASS
 
 ---
 

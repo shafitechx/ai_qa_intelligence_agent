@@ -116,7 +116,7 @@ OpenClaw Agent
 
 Human-readable test case format:
 ```
-Verified [test-case description] - PASS
+Verify [test-case description] - PASS
 ```
 
 ---

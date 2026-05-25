@@ -1,4 +1,4 @@
-# QA Intelligence Report — BT-9367
+﻿# QA Intelligence Report — BT-9367
 
 **Ticket:** BT-9367 — [MM] Add the enable/disable flow
 **Type:** Sub-task | **Status:** Awaiting Deployment to UAT
@@ -31,35 +31,35 @@ The enable/disable flow feature allows administrators to manage user access dire
 
 ## Functional Coverage
 
-Verified clicking disable action on an active user opens UserStatusConfirmationModal - PASS
-Verified confirming disable action marks user as disabled and updates user row - PASS
-Verified clicking re-enable action on a disabled user restores user to active status - PASS
-Verified re-enabled user can log into Bench with previous role and permissions - PASS
+Verify clicking disable action on an active user opens UserStatusConfirmationModal - PASS
+Verify confirming disable action marks user as disabled and updates user row - PASS
+Verify clicking re-enable action on a disabled user restores user to active status - PASS
+Verify re-enabled user can log into Bench with previous role and permissions - PASS
 
 ---
 
 ## Validation Coverage
 
-Verified attempting to disable a user without permission returns 403 Forbidden - PASS
-Verified attempting to re-enable a user without permission returns 403 Forbidden - PASS
-Verified disabling a user with active sessions invalidates their session - PASS
+Verify attempting to disable a user without permission returns 403 Forbidden - PASS
+Verify attempting to re-enable a user without permission returns 403 Forbidden - PASS
+Verify disabling a user with active sessions invalidates their session - PASS
 
 ---
 
 ## UI Coverage
 
-Verified UserStatusConfirmationModal displays user name and role - PASS
-Verified disabled user row shows disabled visual indicator - PASS
-Verified tooltip text for disable icon is 'Deactivate user' - PASS
-Verified tooltip text for re-enable icon is 'Activate user' - PASS
+Verify UserStatusConfirmationModal displays user name and role - PASS
+Verify disabled user row shows disabled visual indicator - PASS
+Verify tooltip text for disable icon is 'Deactivate user' - PASS
+Verify tooltip text for re-enable icon is 'Activate user' - PASS
 
 ---
 
 ## API Coverage
 
-Verified PATCH /bench/users/{userId} with disable action returns 200 OK - PASS
-Verified PATCH /bench/users/{userId} with re-enable action returns 200 OK - PASS
-Verified GET /bench/users/{userId} after disable returns user with disabled status - PASS
+Verify PATCH /bench/users/{userId} with disable action returns 200 OK - PASS
+Verify PATCH /bench/users/{userId} with re-enable action returns 200 OK - PASS
+Verify GET /bench/users/{userId} after disable returns user with disabled status - PASS
 
 ---
 

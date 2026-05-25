@@ -214,7 +214,7 @@ Every report has the same structure — making it predictable and automatable:
 Feature Summary         — plain English explanation of what was changed
 Impacted Modules        — which services / components are affected
 Business Rules          — rules that must hold, derived from Confluence + ticket
-Functional Coverage     — "Verified [X] - PASS" test cases for happy paths
+Functional Coverage     — "Verify [X] - PASS" test cases for happy paths
 Validation Coverage     — edge cases, invalid inputs, boundary conditions
 UI Coverage             — front-end flow verification (if applicable)
 API Coverage            — endpoint-level test cases

@@ -1,4 +1,4 @@
-# QA Intelligence Report — BLT-1043
+﻿# QA Intelligence Report — BLT-1043
 
 **Ticket:** BLT-1043 — Security: fix high/critical vulnerabilities in cyborg-node
 **Type:** Technical Story | **Status:** Done (Resolved: 2026-04-10) | **PR:** MERGED
@@ -120,92 +120,92 @@
 ### Security Verification
 
 ```
-Verified npm audit returns 0 critical vulnerabilities in cyborg-node after patch - PASS
-Verified npm audit returns 0 high severity vulnerabilities in cyborg-node after patch - PASS
-Verified lodash installed version is >= 4.17.21 (_.template injection patched) - PASS
-Verified path-to-regexp installed version has no ReDoS advisory in the dependency tree - PASS
-Verified post-fix audit result is clean (as noted in ticket description) - PASS
+Verify npm audit returns 0 critical vulnerabilities in cyborg-node after patch - PASS
+Verify npm audit returns 0 high severity vulnerabilities in cyborg-node after patch - PASS
+Verify lodash installed version is >= 4.17.21 (_.template injection patched) - PASS
+Verify path-to-regexp installed version has no ReDoS advisory in the dependency tree - PASS
+Verify post-fix audit result is clean (as noted in ticket description) - PASS
 ```
 
 ### Code Injection Guard — lodash _.template
 
 ```
-Verified lodash _.template is not reachable with user-supplied resume file content - PASS
-Verified resume file containing template syntax (<%= ... %>) is stored as literal text, not evaluated - PASS
-Verified resume filename with template syntax does not trigger code execution - PASS
+Verify lodash _.template is not reachable with user-supplied resume file content - PASS
+Verify resume file containing template syntax (<%= ... %>) is stored as literal text, not evaluated - PASS
+Verify resume filename with template syntax does not trigger code execution - PASS
 ```
 
 ### ReDoS Guard — path-to-regexp
 
 ```
-Verified pathological route path input returns response within 200ms, process does not hang - PASS
-Verified all existing Express route definitions in cyborg-node use safe, constrained patterns - PASS
+Verify pathological route path input returns response within 200ms, process does not hang - PASS
+Verify all existing Express route definitions in cyborg-node use safe, constrained patterns - PASS
 ```
 
 ### Resume Upload — Community Manual Registration
 
 ```
-Verified job title and skills are correctly parsed in manual Community registration - PASS
-Verified Community registration page renders resume upload step correctly - PASS
-Verified user can enter First Name, Last Name, Employee ID, Email, Password and proceed to resume step - PASS
-Verified consent checkbox must be accepted before proceeding - PASS
-Verified resume upload accepts PDF format and parses job title and skills correctly - PASS
-Verified resume upload accepts DOC format and parses job title and skills correctly - PASS
-Verified resume upload accepts DOCX format and parses job title and skills correctly - PASS
-Verified resume upload accepts RTF format and parses job title and skills correctly - PASS
-Verified system processes and parses the resume without errors - PASS
-Verified extracted job title is auto-populated in the correct form field - PASS
-Verified extracted skills are auto-populated in the correct form field - PASS
+Verify job title and skills are correctly parsed in manual Community registration - PASS
+Verify Community registration page renders resume upload step correctly - PASS
+Verify user can enter First Name, Last Name, Employee ID, Email, Password and proceed to resume step - PASS
+Verify consent checkbox must be accepted before proceeding - PASS
+Verify resume upload accepts PDF format and parses job title and skills correctly - PASS
+Verify resume upload accepts DOC format and parses job title and skills correctly - PASS
+Verify resume upload accepts DOCX format and parses job title and skills correctly - PASS
+Verify resume upload accepts RTF format and parses job title and skills correctly - PASS
+Verify system processes and parses the resume without errors - PASS
+Verify extracted job title is auto-populated in the correct form field - PASS
+Verify extracted skills are auto-populated in the correct form field - PASS
 ```
 
 ### Resume Upload — Bench Lead Creation (Invite Flow)
 
 ```
-Verified job title and skills are correctly parsed during Bench lead creation with resume upload - PASS
-Verified Bench Invite icon opens popup from the right side correctly - PASS
-Verified resume upload field in Invite popup accepts file in supported formats - PASS
-Verified Parse Resume button is visible and triggers parsing correctly - PASS
-Verified job title is extracted and shown after Parse Resume action - PASS
-Verified skills are extracted and shown after Parse Resume action - PASS
-Verified required fields can be completed and Lead/User created successfully after parsing - PASS
+Verify job title and skills are correctly parsed during Bench lead creation with resume upload - PASS
+Verify Bench Invite icon opens popup from the right side correctly - PASS
+Verify resume upload field in Invite popup accepts file in supported formats - PASS
+Verify Parse Resume button is visible and triggers parsing correctly - PASS
+Verify job title is extracted and shown after Parse Resume action - PASS
+Verify skills are extracted and shown after Parse Resume action - PASS
+Verify required fields can be completed and Lead/User created successfully after parsing - PASS
 ```
 
 ### Resume Upload — Community Social (Gmail) Registration
 
 ```
-Verified job title and skills are correctly parsed during social media (Gmail) registration in Community - PASS
-Verified Gmail social login icon is clickable and opens OAuth popup correctly - PASS
-Verified required Gmail permissions can be granted in the popup - PASS
-Verified registration flow continues after OAuth completes - PASS
-Verified resume upload step renders correctly after social login - PASS
-Verified resume is uploaded and parsed successfully after Gmail OAuth flow - PASS
-Verified job title and skills are extracted and populated after social registration resume upload - PASS
+Verify job title and skills are correctly parsed during social media (Gmail) registration in Community - PASS
+Verify Gmail social login icon is clickable and opens OAuth popup correctly - PASS
+Verify required Gmail permissions can be granted in the popup - PASS
+Verify registration flow continues after OAuth completes - PASS
+Verify resume upload step renders correctly after social login - PASS
+Verify resume is uploaded and parsed successfully after Gmail OAuth flow - PASS
+Verify job title and skills are extracted and populated after social registration resume upload - PASS
 ```
 
 ### Cross-Flow Consistency
 
 ```
-Verified system successfully processes resume upload without errors across all three flows - PASS
-Verified extracted job title and skills are accurately populated in respective fields across all flows - PASS
-Verified consistent parsing behaviour across PDF, DOC, DOCX, RTF formats - PASS
-Verified no data loss occurs during resume parsing and extraction - PASS
+Verify system successfully processes resume upload without errors across all three flows - PASS
+Verify extracted job title and skills are accurately populated in respective fields across all flows - PASS
+Verify consistent parsing behaviour across PDF, DOC, DOCX, RTF formats - PASS
+Verify no data loss occurs during resume parsing and extraction - PASS
 ```
 
 ### Input Validation & Edge Cases
 
 ```
-Verified unsupported file type (e.g. .exe) is rejected with a clear error message - PASS
-Verified corrupt or empty resume file is handled gracefully without crashing the service - PASS
-Verified resume upload without a file selected shows appropriate validation message - PASS
-Verified oversized file returns a size limit error, not a server crash - PASS
+Verify unsupported file type (e.g. .exe) is rejected with a clear error message - PASS
+Verify corrupt or empty resume file is handled gracefully without crashing the service - PASS
+Verify resume upload without a file selected shows appropriate validation message - PASS
+Verify oversized file returns a size limit error, not a server crash - PASS
 ```
 
 ### Regression — Service Health
 
 ```
-Verified cyborg-node starts and serves requests without crash after dependency patch - PASS
-Verified all existing cyborg-node API routes return correct HTTP responses after path-to-regexp update - PASS
-Verified no MODULE_NOT_FOUND or missing dependency errors appear in service logs - PASS
+Verify cyborg-node starts and serves requests without crash after dependency patch - PASS
+Verify all existing cyborg-node API routes return correct HTTP responses after path-to-regexp update - PASS
+Verify no MODULE_NOT_FOUND or missing dependency errors appear in service logs - PASS
 ```
 
 ---

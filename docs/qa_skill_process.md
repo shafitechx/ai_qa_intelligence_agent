@@ -139,7 +139,7 @@ If the following is found in ticket or RAG context, the corresponding test cases
 ### 3.2 Evidence Citation Format
 
 Each generated test case must internally reference its evidence source.
-Format: `Verified [X] - DESIGNED  // evidence: [AC-3 / code: UserService.disable() / confluence: User Management SOP]`
+Format: `Verify [X] - DESIGNED  // evidence: [AC-3 / code: UserService.disable() / confluence: User Management SOP]`
 
 The evidence citation is for traceability — it appears in the raw JSON, not in the final output.
 
@@ -147,10 +147,10 @@ The evidence citation is for traceability — it appears in the raw JSON, not in
 
 Never write these — they indicate a weak test case:
 
-- "Verified the API works correctly" (no specific scenario)
-- "Verified the UI displays properly" (no specific element or state)
-- "Verified error handling works" (no specific error path or HTTP code)
-- "Verified the feature behaves as expected" (not a test case)
+- "Verify the API works correctly" (no specific scenario)
+- "Verify the UI displays properly" (no specific element or state)
+- "Verify error handling works" (no specific error path or HTTP code)
+- "Verify the feature behaves as expected" (not a test case)
 - Any scenario that invents a component, service, or endpoint not found in evidence
 
 ---

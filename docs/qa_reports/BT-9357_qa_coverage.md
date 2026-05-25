@@ -1,4 +1,4 @@
-# QA Intelligence Report — BT-9357
+﻿# QA Intelligence Report — BT-9357
 
 **Ticket:** BT-9357 — Self Admin - Allow Admins to Re-Activate/Deactive Users
 **Type:** User Story | **Status:** Awaiting Validation On Test
@@ -31,32 +31,32 @@ The Self Admin feature in Bench allows administrators to disable and re-enable u
 
 ## Functional Coverage
 
-Verified disabling an active user with PATCH /bench/users/{userId} and { "isEnabled": false } - PASS
-Verified re-enabling a disabled user with PATCH /bench/users/{userId} and { "isEnabled": true } - PASS
-Verified audit log entry creation after user status change - PASS
+Verify disabling an active user with PATCH /bench/users/{userId} and { "isEnabled": false } - PASS
+Verify re-enabling a disabled user with PATCH /bench/users/{userId} and { "isEnabled": true } - PASS
+Verify audit log entry creation after user status change - PASS
 
 ---
 
 ## Validation Coverage
 
-Verified 401 Unauthorized response when attempting to disable/re-enable a user without a valid admin token - PASS
-Verified 403 Forbidden response when attempting to disable/re-enable a user without the required admin edit permission - PASS
-Verified 404 Not Found response when attempting to disable/re-enable a non-existent user - PASS
+Verify 401 Unauthorized response when attempting to disable/re-enable a user without a valid admin token - PASS
+Verify 403 Forbidden response when attempting to disable/re-enable a user without the required admin edit permission - PASS
+Verify 404 Not Found response when attempting to disable/re-enable a non-existent user - PASS
 
 ---
 
 ## UI Coverage
 
-Verified UserStatusConfirmationModal displays user name and role before proceeding with disable action - PASS
-Verified disabled visual indicator is displayed for disabled users - PASS
+Verify UserStatusConfirmationModal displays user name and role before proceeding with disable action - PASS
+Verify disabled visual indicator is displayed for disabled users - PASS
 
 ---
 
 ## API Coverage
 
-Verified PATCH /bench/users/{userId} with { "isEnabled": false } returns 200 OK - PASS
-Verified PATCH /bench/users/{userId} with { "isEnabled": true } returns 200 OK - PASS
-Verified GET /bench/users returns updated user list after disable/re-enable actions - PASS
+Verify PATCH /bench/users/{userId} with { "isEnabled": false } returns 200 OK - PASS
+Verify PATCH /bench/users/{userId} with { "isEnabled": true } returns 200 OK - PASS
+Verify GET /bench/users returns updated user list after disable/re-enable actions - PASS
 
 ---
 
