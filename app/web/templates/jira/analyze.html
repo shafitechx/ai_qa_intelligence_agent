@@ -82,26 +82,32 @@
     </div>
 
     <div class="p-6 space-y-3">
+      {% set fe = result.frontend or {} %}
+      {% set be = result.backend or {} %}
       {% set counts = [
-        ("Functional", result.functional_coverage|length),
-        ("Validation", result.validation_coverage|length),
-        ("UI", result.ui_coverage|length),
-        ("API", result.api_coverage|length),
-        ("Risks", result.risk_areas|length),
-        ("Missing", result.missing_validations|length),
+        ("FE Positive", (fe.positive or [])|length),
+        ("FE Negative", (fe.negative or [])|length),
+        ("FE Edge",     (fe.edge_cases or [])|length),
+        ("BE Positive", (be.positive or [])|length),
+        ("BE Negative", (be.negative or [])|length),
+        ("BE Edge",     (be.edge_cases or [])|length),
+        ("Risks",       result.risk_areas|length),
       ] %}
       <div class="flex flex-wrap gap-2 mb-4">
         {% for label, count in counts %}
         {% if count %}
-        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-700">
+        <span class="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-semibold
+          {% if label.startswith('FE') %}bg-indigo-100 text-indigo-700
+          {% elif label.startswith('BE') %}bg-violet-100 text-violet-700
+          {% else %}bg-amber-100 text-amber-700{% endif %}">
           {{ label }}: {{ count }}
         </span>
         {% endif %}
         {% endfor %}
       </div>
 
-      {% if result.feature_summary %}
-      <p class="text-sm text-slate-700"><span class="font-semibold">Summary:</span> {{ result.feature_summary[:300] }}{% if result.feature_summary|length > 300 %}…{% endif %}</p>
+      {% if result.feature_analysis and result.feature_analysis.justification %}
+      <p class="text-sm text-slate-700"><span class="font-semibold">Summary:</span> {{ result.feature_analysis.justification[:300] }}{% if result.feature_analysis.justification|length > 300 %}…{% endif %}</p>
       {% endif %}
 
       {% if result.jira_comment_posted_to %}

@@ -13,9 +13,9 @@ def _fa(result: dict) -> dict:
     return result.get("feature_analysis") or {}
 
 
-def _pd(result: dict) -> dict:
-    """Return priority_distribution sub-dict safely."""
-    return _fa(result).get("priority_distribution") or {}
+def _td(result: dict) -> dict:
+    """Return test_distribution sub-dict safely."""
+    return _fa(result).get("test_distribution") or {}
 
 
 def _dr(result: dict) -> dict:
@@ -73,25 +73,33 @@ def format_qa_adf(
 
     fa = _fa(result)
     if fa.get("feature_type"):
-        pd = _pd(result)
+        td = _td(result)
         doc_content.append(_para(
             _text(f"Type: {fa['feature_type']}  |  Budget: {fa.get('test_budget','')} tests  |  "
                   f"Risk: {fa.get('risk_score','')}  |  "
-                  f"Total: {pd.get('total',0)} tests", bold=True),
+                  f"Total: {td.get('total',0)} tests", bold=True),
         ))
         if fa.get("justification"):
             doc_content.append(_para(_text(fa["justification"])))
 
-    for title, key, priority in [
-        ("P0 — Critical (Blockers)",      "p0_tests", True),
-        ("P1 — High Priority",            "p1_tests", False),
-        ("P2 — Medium Priority",          "p2_tests", False),
-        ("P3 — Low Priority",             "p3_tests", False),
-    ]:
-        items = result.get(key, [])
-        if items:
-            doc_content.append(_heading(3, title))
-            doc_content.append(_bullet_list(items))
+    fe = result.get("frontend") or {}
+    be = result.get("backend") or {}
+
+    for layer_title, layer in [("Frontend Tests", fe), ("Backend Tests", be)]:
+        positive   = layer.get("positive", [])
+        negative   = layer.get("negative", [])
+        edge_cases = layer.get("edge_cases", [])
+        if positive or negative or edge_cases:
+            doc_content.append(_heading(2, layer_title))
+            if positive:
+                doc_content.append(_heading(3, "Positive Cases"))
+                doc_content.append(_bullet_list(positive))
+            if negative:
+                doc_content.append(_heading(3, "Negative Cases"))
+                doc_content.append(_bullet_list(negative))
+            if edge_cases:
+                doc_content.append(_heading(3, "Edge Cases"))
+                doc_content.append(_bullet_list(edge_cases))
 
     for title, key in [
         ("Regression Impact",       "regression_impact"),
@@ -118,9 +126,9 @@ def format_qa_adf(
         doc_content.append(_heading(3, "Self-Review"))
         doc_content.append(_para(_text(sr["final_assessment"])))
         stats = []
-        if sr.get("budget_status"):        stats.append(f"Budget: {sr['budget_status']}")
-        if sr.get("tests_consolidated"):   stats.append(f"Consolidated: {sr['tests_consolidated']} tests")
-        if sr.get("scope_creep_removed"):  stats.append(f"Scope creep removed: {sr['scope_creep_removed']} tests")
+        if sr.get("budget_status"):    stats.append(f"Budget: {sr['budget_status']}")
+        if sr.get("frontend_count"):   stats.append(f"Frontend: {sr['frontend_count']} tests")
+        if sr.get("backend_count"):    stats.append(f"Backend: {sr['backend_count']} tests")
         if stats:
             doc_content.append(_para(_text(" · ".join(stats), italic=True)))
 
@@ -134,7 +142,7 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
     today = datetime.date.today().isoformat()
     parent = ticket.get("parent")
     fa = _fa(result)
-    pd = _pd(result)
+    td = _td(result)
     dr = _dr(result)
     sr = _sr(result)
 
@@ -165,7 +173,7 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
             f"| **Feature Type** | {fa.get('feature_type', '')} |",
             f"| **Test Budget** | {fa.get('test_budget', '')} tests |",
             f"| **Risk Score** | {fa.get('risk_score', '')} |",
-            f"| **Total Tests** | {pd.get('total', 0)} |",
+            f"| **Total Tests** | {td.get('total', 0)} |",
             "",
         ]
         if any(rb.values()):
@@ -184,40 +192,69 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
             ]
         if br.get("services") or br.get("regressions"):
             body += ["**Blast Radius:**", ""]
-            if br.get("services"):   body.append(f"- Services: {', '.join(br['services'])}")
-            if br.get("regressions"):body.append(f"- Regressions: {', '.join(br['regressions'])}")
-            if br.get("users"):      body.append(f"- Users: {br['users']}")
-            if br.get("rollback"):   body.append(f"- Rollback: {br['rollback']}")
+            if br.get("services"):    body.append(f"- Services: {', '.join(br['services'])}")
+            if br.get("regressions"): body.append(f"- Regressions: {', '.join(br['regressions'])}")
+            if br.get("users"):       body.append(f"- Users: {br['users']}")
+            if br.get("rollback"):    body.append(f"- Rollback: {br['rollback']}")
             body.append("")
-        if pd.get("total"):
+        if td.get("total"):
             body += [
-                "**Priority Distribution:**",
+                "**Test Distribution:**",
                 "",
-                f"| Priority | Count | % |",
-                f"|---|---|---|",
-                f"| P0 Blocker | {pd.get('p0_count',0)} | {pd.get('p0_pct',0)}% |",
-                f"| P1 High | {pd.get('p1_count',0)} | {pd.get('p1_pct',0)}% |",
-                f"| P2 Medium | {pd.get('p2_count',0)} | {pd.get('p2_pct',0)}% |",
-                f"| P3 Low | {pd.get('p3_count',0)} | {pd.get('p3_pct',0)}% |",
-                f"| **Total** | **{pd.get('total',0)}** | |",
+                f"| Layer | Positive | Negative | Edge Cases | Total |",
+                f"|---|---|---|---|---|",
+                f"| Frontend | {td.get('frontend_positive',0)} | {td.get('frontend_negative',0)} | {td.get('frontend_edge',0)} | {(td.get('frontend_positive',0)+td.get('frontend_negative',0)+td.get('frontend_edge',0))} |",
+                f"| Backend  | {td.get('backend_positive',0)}  | {td.get('backend_negative',0)}  | {td.get('backend_edge',0)}  | {(td.get('backend_positive',0)+td.get('backend_negative',0)+td.get('backend_edge',0))} |",
+                f"| **Total** | | | | **{td.get('total',0)}** |",
                 "",
             ]
         if fa.get("justification"):
             body += [f"> {fa['justification']}", ""]
         body += ["---", ""]
 
-    # ── Test cases ────────────────────────────────────────────────────────────
-    for title, key in [
-        ("P0 — Critical (Blockers)",  "p0_tests"),
-        ("P1 — High Priority",        "p1_tests"),
-        ("P2 — Medium Priority",      "p2_tests"),
-        ("P3 — Low Priority",         "p3_tests"),
-    ]:
-        items = result.get(key, [])
-        if items:
-            body += [f"## {title}", ""]
-            body += [str(i) for i in items]
-            body += ["", "---", ""]
+    # ── Frontend Tests ────────────────────────────────────────────────────────
+    fe = result.get("frontend") or {}
+    fe_positive   = fe.get("positive", [])
+    fe_negative   = fe.get("negative", [])
+    fe_edge_cases = fe.get("edge_cases", [])
+
+    if fe_positive or fe_negative or fe_edge_cases:
+        body += ["## Frontend Tests", ""]
+        if fe_positive:
+            body += ["### Positive Cases", ""]
+            body += [f"- {i}" for i in fe_positive]
+            body.append("")
+        if fe_negative:
+            body += ["### Negative Cases", ""]
+            body += [f"- {i}" for i in fe_negative]
+            body.append("")
+        if fe_edge_cases:
+            body += ["### Edge Cases", ""]
+            body += [f"- {i}" for i in fe_edge_cases]
+            body.append("")
+        body += ["---", ""]
+
+    # ── Backend Tests ─────────────────────────────────────────────────────────
+    be = result.get("backend") or {}
+    be_positive   = be.get("positive", [])
+    be_negative   = be.get("negative", [])
+    be_edge_cases = be.get("edge_cases", [])
+
+    if be_positive or be_negative or be_edge_cases:
+        body += ["## Backend Tests", ""]
+        if be_positive:
+            body += ["### Positive Cases", ""]
+            body += [f"- {i}" for i in be_positive]
+            body.append("")
+        if be_negative:
+            body += ["### Negative Cases", ""]
+            body += [f"- {i}" for i in be_negative]
+            body.append("")
+        if be_edge_cases:
+            body += ["### Edge Cases", ""]
+            body += [f"- {i}" for i in be_edge_cases]
+            body.append("")
+        body += ["---", ""]
 
     # ── Supporting sections ───────────────────────────────────────────────────
     def plain_section(title: str, items: list) -> list:
@@ -228,10 +265,10 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
         out += ["", "---", ""]
         return out
 
-    body += plain_section("Regression Impact",  result.get("regression_impact", []))
-    body += plain_section("Risk Areas",         result.get("risk_areas", []))
-    body += plain_section("Coverage Gaps (Intentional)", result.get("coverage_gaps", []))
-    body += plain_section("Assumptions",        result.get("assumptions", []))
+    body += plain_section("Regression Impact",            result.get("regression_impact", []))
+    body += plain_section("Risk Areas",                   result.get("risk_areas", []))
+    body += plain_section("Coverage Gaps (Intentional)",  result.get("coverage_gaps", []))
+    body += plain_section("Assumptions",                  result.get("assumptions", []))
 
     # ── Deployment Readiness ──────────────────────────────────────────────────
     if dr.get("deployment_risk") or dr.get("feature_flag"):
@@ -250,10 +287,10 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
         body += [
             "## Self-Review",
             "",
-            f"**Total tests:** {sr.get('total_tests', 0)} | "
-            f"**Budget:** {sr.get('budget_status', '')} | "
-            f"**Consolidated:** {sr.get('tests_consolidated', 0)} | "
-            f"**Scope creep removed:** {sr.get('scope_creep_removed', 0)}",
+            f"**Total:** {sr.get('total_tests', 0)} tests | "
+            f"**Frontend:** {sr.get('frontend_count', 0)} | "
+            f"**Backend:** {sr.get('backend_count', 0)} | "
+            f"**Budget:** {sr.get('budget_status', '')}",
             "",
             f"> {sr['final_assessment']}",
             "", "---", "",
@@ -271,13 +308,13 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
 
 def format_qa_comment(result: dict) -> str:
     fa = _fa(result)
-    pd = _pd(result)
+    td = _td(result)
     lines = ["h2. AI QA Intelligence Report", ""]
     if fa.get("feature_type"):
         lines += [
             f"*Type:* {fa.get('feature_type')}  |  "
             f"*Risk:* {fa.get('risk_score')}  |  "
-            f"*Tests:* {pd.get('total', 0)}",
+            f"*Tests:* {td.get('total', 0)}",
             "",
         ]
 
@@ -289,12 +326,17 @@ def format_qa_comment(result: dict) -> str:
         out.append("")
         return out
 
-    lines += section("P0 — Critical",     result.get("p0_tests", []))
-    lines += section("P1 — High",         result.get("p1_tests", []))
-    lines += section("P2 — Medium",       result.get("p2_tests", []))
-    lines += section("P3 — Low",          result.get("p3_tests", []))
-    lines += section("Regression Impact", result.get("regression_impact", []))
-    lines += section("Risk Areas",        result.get("risk_areas", []))
-    lines += section("Coverage Gaps",     result.get("coverage_gaps", []))
+    fe = result.get("frontend") or {}
+    be = result.get("backend") or {}
+
+    lines += section("Frontend — Positive Cases", fe.get("positive", []))
+    lines += section("Frontend — Negative Cases", fe.get("negative", []))
+    lines += section("Frontend — Edge Cases",     fe.get("edge_cases", []))
+    lines += section("Backend — Positive Cases",  be.get("positive", []))
+    lines += section("Backend — Negative Cases",  be.get("negative", []))
+    lines += section("Backend — Edge Cases",      be.get("edge_cases", []))
+    lines += section("Regression Impact",         result.get("regression_impact", []))
+    lines += section("Risk Areas",                result.get("risk_areas", []))
+    lines += section("Coverage Gaps",             result.get("coverage_gaps", []))
     lines.append("_Generated by AI QA Intelligence Agent_")
     return "\n".join(lines)
