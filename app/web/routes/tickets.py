@@ -173,6 +173,111 @@ async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
     return JSONResponse({"success": True, "posted_to": target, "comment_id": comment_id})
 
 
+@router.get("/{report_id}/feedback")
+async def get_feedback(report_id: str) -> JSONResponse:
+    """Return all thumbs ratings for a report."""
+    try:
+        from sqlalchemy import select
+        from app.db.session import AsyncSessionLocal
+        from app.db.models import QATestFeedback
+
+        async with AsyncSessionLocal() as db:
+            r = await db.execute(
+                select(QATestFeedback).where(QATestFeedback.report_id == report_id)
+            )
+            rows = r.scalars().all()
+            return JSONResponse({
+                "feedback": [
+                    {
+                        "layer":      row.layer,
+                        "category":   row.category,
+                        "test_index": row.test_index,
+                        "rating":     row.rating,
+                    }
+                    for row in rows
+                ]
+            })
+    except Exception as exc:
+        log.warning("tickets.feedback.get_error", report_id=report_id, error=str(exc))
+        return JSONResponse({"feedback": []})
+
+
+@router.post("/{report_id}/feedback")
+async def save_feedback(request: Request, report_id: str) -> JSONResponse:
+    """Upsert a thumbs rating for a single test case."""
+    body = await request.json()
+    layer      = (body.get("layer") or "").strip()
+    category   = (body.get("category") or "").strip()
+    test_index = body.get("test_index")
+    test_text  = (body.get("test_text") or "").strip()
+    rating     = (body.get("rating") or "").strip()
+
+    if not layer or not category or test_index is None or rating not in ("up", "down"):
+        return JSONResponse({"success": False, "error": "Invalid payload"}, status_code=400)
+
+    try:
+        from sqlalchemy import select
+        from app.db.session import AsyncSessionLocal
+        from app.db.models import QATestFeedback
+
+        async with AsyncSessionLocal() as db:
+            r = await db.execute(
+                select(QATestFeedback).where(
+                    QATestFeedback.report_id == report_id,
+                    QATestFeedback.layer == layer,
+                    QATestFeedback.category == category,
+                    QATestFeedback.test_index == test_index,
+                )
+            )
+            existing = r.scalar_one_or_none()
+            if existing:
+                existing.rating    = rating
+                existing.test_text = test_text
+            else:
+                db.add(QATestFeedback(
+                    report_id  = report_id,
+                    layer      = layer,
+                    category   = category,
+                    test_index = test_index,
+                    test_text  = test_text,
+                    rating     = rating,
+                ))
+            await db.commit()
+        return JSONResponse({"success": True})
+    except Exception as exc:
+        log.warning("tickets.feedback.save_error", report_id=report_id, error=str(exc))
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
+
+
+@router.delete("/{report_id}/feedback")
+async def delete_feedback(
+    report_id: str,
+    layer: str,
+    category: str,
+    test_index: int,
+) -> JSONResponse:
+    """Remove a thumbs rating (toggle-off)."""
+    try:
+        from sqlalchemy import delete as sa_delete
+        from app.db.session import AsyncSessionLocal
+        from app.db.models import QATestFeedback
+
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                sa_delete(QATestFeedback).where(
+                    QATestFeedback.report_id == report_id,
+                    QATestFeedback.layer == layer,
+                    QATestFeedback.category == category,
+                    QATestFeedback.test_index == test_index,
+                )
+            )
+            await db.commit()
+        return JSONResponse({"success": True})
+    except Exception as exc:
+        log.warning("tickets.feedback.delete_error", report_id=report_id, error=str(exc))
+        return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
+
+
 def _report_to_dict(row, include_md: bool = False) -> dict:
     d = {
         "id":               row.id,
@@ -189,6 +294,7 @@ def _report_to_dict(row, include_md: bool = False) -> dict:
     }
     if include_md:
         d["report_md"] = row.report_md or ""
+        d["report_json"] = row.report_json or {}
     return d
 
 

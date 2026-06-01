@@ -187,7 +187,79 @@
   {% endif %}
 </div>
 
-<!-- ── Report content ─────────────────────────────────────────────────────── -->
+<!-- ── Test Coverage with Feedback ───────────────────────────────────────── -->
+{% set rj = report.report_json or {} %}
+{% set fe = rj.frontend or {} %}
+{% set be = rj.backend or {} %}
+{% if fe or be %}
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 overflow-hidden max-w-5xl">
+  <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
+    <div>
+      <h2 class="font-semibold text-slate-900">Test Coverage</h2>
+      <p class="text-xs text-slate-500 mt-0.5">Rate each test case — feedback is used to improve future reports</p>
+    </div>
+    <div id="feedback-summary" class="text-xs text-slate-400"></div>
+  </div>
+  <div class="p-6 space-y-8">
+
+    {% for layer_key, layer_label, dot_color, text_color in [
+      ('frontend', 'Frontend Tests', 'bg-indigo-500', 'text-indigo-700'),
+      ('backend',  'Backend Tests',  'bg-violet-500', 'text-violet-700'),
+    ] %}
+    {% set layer = rj[layer_key] or {} %}
+    {% set has_tests = (layer.positive or []) or (layer.negative or []) or (layer.edge_cases or []) %}
+    {% if has_tests %}
+    <div>
+      <h3 class="text-sm font-semibold {{ text_color }} mb-4 flex items-center gap-2">
+        <span class="inline-block w-2 h-2 rounded-full {{ dot_color }}"></span>
+        {{ layer_label }}
+      </h3>
+
+      {% for cat_key, cat_label in [
+        ('positive',   'Positive Cases'),
+        ('negative',   'Negative Cases'),
+        ('edge_cases', 'Edge Cases'),
+      ] %}
+      {% set tests = layer[cat_key] or [] %}
+      {% if tests %}
+      <div class="mb-5">
+        <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">{{ cat_label }}</p>
+        <div class="space-y-1.5">
+          {% for test in tests %}
+          <div class="test-row group flex items-start gap-2 px-3 py-2.5 rounded-lg border border-transparent hover:border-slate-200 hover:bg-slate-50 transition-colors"
+               data-layer="{{ layer_key }}" data-category="{{ cat_key }}" data-index="{{ loop.index0 }}">
+            <span class="flex-1 text-sm text-slate-700 leading-relaxed">{{ test }}</span>
+            <div class="flex items-center gap-1 shrink-0 pt-0.5 opacity-0 group-hover:opacity-100 transition-opacity" id="fb-btns-{{ layer_key }}-{{ cat_key }}-{{ loop.index0 }}">
+              <button class="thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-emerald-600 hover:bg-emerald-50"
+                      data-layer="{{ layer_key }}" data-category="{{ cat_key }}" data-index="{{ loop.index0 }}" data-rating="up"
+                      title="Good test case">
+                <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M7.493 18.75c-.425 0-.82-.236-.975-.632A7.48 7.48 0 016 15.375c0-1.75.599-3.358 1.602-4.634.151-.192.373-.309.6-.397.473-.183.89-.514 1.212-.924a9.042 9.042 0 012.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 00.322-1.672V3a.75.75 0 01.75-.75 2.25 2.25 0 012.25 2.25c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282h3.126c1.026 0 1.945.694 2.054 1.715.045.422.068.85.068 1.285a11.95 11.95 0 01-2.649 7.521c-.388.482-.987.729-1.605.729H14.23c-.483 0-.964-.078-1.423-.23l-3.114-1.04a4.501 4.501 0 00-1.423-.23h-.777zM2.331 10.977a11.969 11.969 0 00-.831 4.398 12 12 0 00.52 3.507c.26.85 1.084 1.368 1.973 1.368H4.9c.445 0 .72-.498.523-.898a8.963 8.963 0 01-.924-3.977c0-1.708.476-3.305 1.302-4.666.245-.403-.028-.959-.5-.959H4.25c-.832 0-1.612.453-1.918 1.227z"/>
+                </svg>
+              </button>
+              <button class="thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-rose-600 hover:bg-rose-50"
+                      data-layer="{{ layer_key }}" data-category="{{ cat_key }}" data-index="{{ loop.index0 }}" data-rating="down"
+                      title="Needs improvement">
+                <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M15.73 5.25h1.035A7.465 7.465 0 0118 9.375a7.465 7.465 0 01-1.235 4.125h-.148c-.806 0-1.534.446-2.031 1.08a9.04 9.04 0 01-2.861 2.4c-.723.384-1.35.956-1.653 1.715a4.498 4.498 0 00-.322 1.672V21a.75.75 0 01-.75.75 2.25 2.25 0 01-2.25-2.25c0-1.152.26-2.243.723-3.218.266-.558-.107-1.282-.725-1.282H3.622c-1.026 0-1.945-.694-2.054-1.715A12.134 12.134 0 011.5 12c0-2.848.992-5.464 2.649-7.521.388-.482.987-.729 1.605-.729H9.77c.483 0 .964.078 1.423.23l3.114 1.04a4.501 4.501 0 001.423.23zM21.669 13.023c.536-1.362.831-2.845.831-4.398 0-1.22-.182-2.398-.52-3.507-.26-.85-1.084-1.368-1.973-1.368H19.1c-.445 0-.72.498-.523.898.591 1.2.924 2.55.924 3.977a8.959 8.959 0 01-1.302 4.666c-.245.403.028.959.5.959h1.053c.832 0 1.612-.453 1.918-1.227z"/>
+                </svg>
+              </button>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% endfor %}
+
+  </div>
+</div>
+{% endif %}
+
+<!-- ── Full Report (markdown) ─────────────────────────────────────────────── -->
 <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-8 max-w-5xl">
   {% if report.report_md %}
   <div id="report-md" class="hidden">{{ report.report_md }}</div>
@@ -260,6 +332,99 @@
       saveSpinner.classList.add('hidden');
       saveBtnText.textContent = 'Save Changes';
     }
+  });
+
+  // ── Thumbs feedback ────────────────────────────────────────────────────
+  const feedbackState = {}; // "layer:category:index" → "up" | "down"
+
+  function fbKey(layer, category, index) {
+    return `${layer}:${category}:${index}`;
+  }
+
+  function applyButtonState(btn, activeRating) {
+    const isUp = btn.dataset.rating === 'up';
+    const isActive = btn.dataset.rating === activeRating;
+    if (isActive) {
+      btn.className = isUp
+        ? 'thumbs-btn p-1.5 rounded-md transition-colors bg-emerald-100 text-emerald-700'
+        : 'thumbs-btn p-1.5 rounded-md transition-colors bg-rose-100 text-rose-700';
+    } else {
+      btn.className = isUp
+        ? 'thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-emerald-600 hover:bg-emerald-50'
+        : 'thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-rose-600 hover:bg-rose-50';
+    }
+  }
+
+  function applyAllFeedback() {
+    document.querySelectorAll('.thumbs-btn').forEach(btn => {
+      const key = fbKey(btn.dataset.layer, btn.dataset.category, btn.dataset.index);
+      const rating = feedbackState[key] || null;
+      applyButtonState(btn, rating);
+      // Keep button group visible if this row has any rating
+      const btnGroup = document.getElementById(`fb-btns-${btn.dataset.layer}-${btn.dataset.category}-${btn.dataset.index}`);
+      if (btnGroup && rating) btnGroup.classList.remove('opacity-0');
+    });
+    updateFeedbackSummary();
+  }
+
+  function updateFeedbackSummary() {
+    const el = document.getElementById('feedback-summary');
+    if (!el) return;
+    const up   = Object.values(feedbackState).filter(v => v === 'up').length;
+    const down = Object.values(feedbackState).filter(v => v === 'down').length;
+    if (up + down === 0) { el.textContent = ''; return; }
+    el.textContent = `${up} 👍  ${down} 👎`;
+  }
+
+  // Load existing feedback on page load
+  fetch(`/tickets/${REPORT_ID}/feedback`)
+    .then(r => r.json())
+    .then(data => {
+      (data.feedback || []).forEach(f => {
+        feedbackState[fbKey(f.layer, f.category, f.test_index)] = f.rating;
+      });
+      applyAllFeedback();
+    })
+    .catch(() => {});
+
+  // Handle thumbs clicks
+  document.querySelectorAll('.thumbs-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const layer    = btn.dataset.layer;
+      const category = btn.dataset.category;
+      const index    = parseInt(btn.dataset.index);
+      const rating   = btn.dataset.rating;
+      const key      = fbKey(layer, category, index);
+      const current  = feedbackState[key] || null;
+      const newRating = current === rating ? null : rating; // toggle off if same
+
+      // Optimistic update
+      if (newRating) feedbackState[key] = newRating;
+      else delete feedbackState[key];
+      applyAllFeedback();
+
+      try {
+        if (newRating === null) {
+          await fetch(`/tickets/${REPORT_ID}/feedback?layer=${layer}&category=${category}&test_index=${index}`, {
+            method: 'DELETE',
+          });
+        } else {
+          const testRow = btn.closest('.test-row');
+          const testText = testRow ? (testRow.querySelector('span')?.textContent?.trim() || '') : '';
+          await fetch(`/tickets/${REPORT_ID}/feedback`, {
+            method:  'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body:    JSON.stringify({ layer, category, test_index: index, test_text: testText, rating: newRating }),
+          });
+        }
+      } catch (err) {
+        // Revert optimistic update on network error
+        if (current) feedbackState[key] = current;
+        else delete feedbackState[key];
+        applyAllFeedback();
+      }
+    });
   });
 
   // ── Push confirmation ───────────────────────────────────────────────────

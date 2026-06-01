@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Float, Integer, JSON, String, Text
+from sqlalchemy import Boolean, DateTime, Float, Integer, JSON, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -27,6 +27,23 @@ class QAReport(Base):
     output_tokens: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     cost_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class QATestFeedback(Base):
+    __tablename__ = "qa_test_feedback"
+    __table_args__ = (
+        UniqueConstraint("report_id", "layer", "category", "test_index", name="uq_feedback_per_test"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    report_id: Mapped[str] = mapped_column(String(36), index=True)
+    layer: Mapped[str] = mapped_column(String(20))       # "frontend" | "backend"
+    category: Mapped[str] = mapped_column(String(20))    # "positive" | "negative" | "edge_cases"
+    test_index: Mapped[int] = mapped_column(Integer)
+    test_text: Mapped[str] = mapped_column(Text, default="")
+    rating: Mapped[str] = mapped_column(String(10))      # "up" | "down"
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
 class GitHubRepo(Base):
