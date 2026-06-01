@@ -95,6 +95,19 @@ class QAIntelligenceAgent:
             ticket_data, rag_context, provider=_active_provider()
         )
 
+        # Step 3.5 — Inject feedback learnings from past ratings
+        from app.qa_engine.feedback_learner import get_feedback_examples
+        feedback = await get_feedback_examples()
+        ai_context["feedback_good_examples"] = feedback["good"]
+        ai_context["feedback_bad_examples"]  = feedback["bad"]
+        if feedback["good"] or feedback["bad"]:
+            log.info(
+                "qa_agent.feedback.injected",
+                ticket=ticket_id,
+                good=len(feedback["good"]),
+                bad=len(feedback["bad"]),
+            )
+
         # Step 4 — Generate QA intelligence (ONE LLM call)
         result, usage = await _get_qa_engine().generate(ai_context)
         duration = round(time.time() - t0, 1)

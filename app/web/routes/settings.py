@@ -208,6 +208,12 @@ async def reset_prompt() -> JSONResponse:
         return JSONResponse({"ok": False, "message": str(exc)})
 
 
+@router.get("/feedback", response_class=JSONResponse)
+async def get_feedback_stats() -> JSONResponse:
+    from app.qa_engine.feedback_learner import get_feedback_stats
+    return JSONResponse(await get_feedback_stats())
+
+
 @router.post("/test/qdrant", response_class=JSONResponse)
 async def test_qdrant() -> JSONResponse:
     try:

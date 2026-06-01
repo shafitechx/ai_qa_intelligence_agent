@@ -276,6 +276,27 @@ def reset_prompt_to_default() -> None:
         _PROMPT_FILE.unlink()
 
 
+def _build_feedback_section(context: dict) -> str:
+    good = context.get("feedback_good_examples") or []
+    bad  = context.get("feedback_bad_examples") or []
+    if not good and not bad:
+        return ""
+    lines = ["\n---\n\n## Feedback Learnings from Past Reports\n",
+             "The QA team rated previous test cases. Apply these learnings:\n"]
+    if good:
+        lines.append("**Patterns rated GOOD — follow these:**")
+        for ex in good:
+            lines.append(f"  ✓ {ex[:220]}")
+        lines.append("")
+    if bad:
+        lines.append("**Patterns rated POOR — avoid these:**")
+        for ex in bad:
+            lines.append(f"  ✗ {ex[:220]}")
+        lines.append("")
+    lines.append("Generate tests that follow the good patterns and avoid the poor ones above.")
+    return "\n".join(lines)
+
+
 def build_user_prompt(context: dict) -> str:
     parent_ctx = context.get("parent_context") or "None"
     comments   = "\n".join(context.get("recent_comments", [])[:10]) or "None"
@@ -324,9 +345,9 @@ def build_user_prompt(context: dict) -> str:
 
 ## Task
 
-Analyze the ticket above through all steps (1–8) and generate production-ready test coverage for:
+Analyze the ticket above through all steps (1–7) and generate production-ready test coverage for:
 **{context["ticket_id"]} — {context["feature_title"]}**
 
 Use REAL names from the code context. Follow every step. Apply all consolidation rules.
 Respond with ONLY the JSON object — no prose before or after.
-"""
+{_build_feedback_section(context)}"""
