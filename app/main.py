@@ -19,11 +19,18 @@ app = FastAPI(
     redirect_slashes=False,
 )
 
+# CORS: restrict to configured origins; fall back to localhost only
+_DEFAULT_ORIGINS = ["http://localhost:8083", "http://127.0.0.1:8083"]
+_cors_origins = (
+    [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
+    if settings.allowed_origins
+    else _DEFAULT_ORIGINS
+)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_methods=["GET", "POST", "DELETE"],
+    allow_headers=["Content-Type", "X-API-Key"],
 )
 
 
@@ -99,6 +106,20 @@ app.include_router(jira_config.router, prefix="/jira")
 @app.on_event("startup")
 async def startup() -> None:
     log.info("startup.begin", port=settings.app_port, env=settings.app_env)
+
+    # ── Security warnings ─────────────────────────────────────────────────────
+    if settings.admin_password == "admin":
+        log.warning("security.weak_password",
+                    msg="ADMIN_PASSWORD is set to the default 'admin' — change it in .env")
+    if settings.secret_key == "change-me-in-production":
+        log.warning("security.weak_secret_key",
+                    msg="SECRET_KEY is using the default value — set a random key in .env")
+    if not settings.jira_webhook_secret:
+        log.warning("security.no_webhook_secret",
+                    msg="JIRA_WEBHOOK_SECRET is not set — webhook endpoint accepts unsigned requests")
+    if not settings.anthropic_api_key:
+        log.warning("security.no_llm_key",
+                    msg="ANTHROPIC_API_KEY is not set — QA analysis will fail")
 
     # Database
     try:

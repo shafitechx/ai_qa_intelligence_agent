@@ -13,9 +13,7 @@ ENV_FILE = Path(".env")
 _FIELDS = [
     # (env_key, label, section, is_secret, description)
     ("ANTHROPIC_API_KEY",  "Anthropic API Key",   "LLM",        True,  "claude-sonnet-4-6"),
-    ("CLAUDE_MODEL",       "Claude Model",        "LLM",        False, ""),
-    ("GROQ_API_KEY",       "Groq API Key",        "LLM",        True,  "llama-3.3-70b-versatile (free)"),
-    ("GROQ_MODEL",         "Groq Model",          "LLM",        False, ""),
+    ("CLAUDE_MODEL",       "Claude Model",        "LLM",        False, "claude-sonnet-4-6"),
     ("JIRA_URL",           "Jira URL",            "Jira",       False, "https://your-org.atlassian.net"),
     ("JIRA_EMAIL",         "Jira Email",          "Jira",       False, ""),
     ("JIRA_API_TOKEN",     "Jira API Token",      "Jira",       True,  ""),
@@ -133,22 +131,6 @@ async def test_github() -> JSONResponse:
         r.raise_for_status()
         data = r.json()
         return JSONResponse({"ok": True, "message": f"GitHub connected as {data.get('login', 'unknown')}"})
-    except Exception as exc:
-        return JSONResponse({"ok": False, "message": str(exc)})
-
-
-@router.post("/test/groq", response_class=JSONResponse)
-async def test_groq() -> JSONResponse:
-    try:
-        from app.config import settings
-        from groq import AsyncGroq
-        client = AsyncGroq(api_key=settings.groq_api_key)
-        resp = await client.chat.completions.create(
-            model=settings.groq_model,
-            messages=[{"role": "user", "content": "ping"}],
-            max_tokens=5,
-        )
-        return JSONResponse({"ok": True, "message": f"Groq connected — model: {settings.groq_model}"})
     except Exception as exc:
         return JSONResponse({"ok": False, "message": str(exc)})
 

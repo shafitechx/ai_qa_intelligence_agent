@@ -28,12 +28,8 @@
         <button type="button" @click="testConn('/settings/test/github', $el)"
           class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>
         {% elif section_name == 'LLM' %}
-        <div class="flex gap-3">
-          <button type="button" @click="testConn('/settings/test/groq', $el)"
-            class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test Groq</button>
-          <button type="button" @click="testConn('/settings/test/anthropic', $el)"
-            class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test Anthropic</button>
-        </div>
+        <button type="button" @click="testConn('/settings/test/anthropic', $el)"
+          class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>
         {% elif section_name == 'Qdrant' %}
         <button type="button" @click="testConn('/settings/test/qdrant', $el)"
           class="text-xs font-medium text-slate-500 hover:text-indigo-600 transition-colors">Test connection</button>

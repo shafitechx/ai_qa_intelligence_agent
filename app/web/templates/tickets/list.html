@@ -62,8 +62,7 @@
         <td class="px-5 py-3.5 text-sm text-slate-500">{{ r.parent_ticket_id or '—' }}</td>
         <td class="px-5 py-3.5">
           {% if r.provider and r.provider != '—' %}
-          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
-            {% if r.provider == 'groq' %}bg-purple-100 text-purple-700{% else %}bg-blue-100 text-blue-700{% endif %}">
+          <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-700">
             {{ r.provider }}
           </span>
           {% else %}

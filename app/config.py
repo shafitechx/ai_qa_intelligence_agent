@@ -9,10 +9,6 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-6"
 
-    # Groq (free alternative — llama-3.1-70b-versatile)
-    groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
-
     # Embeddings (fastembed — no API key required)
     fastembed_model: str = "BAAI/bge-small-en-v1.5"
     fastembed_dimensions: int = 384
@@ -55,6 +51,10 @@ class Settings(BaseSettings):
     # Web dashboard
     admin_password: str = "admin"
     secret_key: str = "change-me-in-production"
+
+    # Security
+    allowed_origins: str = ""          # Comma-separated allowed CORS origins; empty = localhost only
+    qa_api_key: str = ""               # If set, required as X-API-Key header on POST /qa/analyze
 
     @property
     def trigger_statuses(self) -> list[str]:

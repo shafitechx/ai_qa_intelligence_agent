@@ -10,7 +10,6 @@ requires-python = ">=3.11"
 dependencies = [
     # AI / LLM
     "anthropic>=0.40.0",
-    "groq>=0.13.0",
 
     # Vector DB + Embeddings
     "qdrant-client>=1.12.0",

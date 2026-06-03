@@ -5,16 +5,18 @@ services:
     build: .
     container_name: qa_app
     restart: unless-stopped
-    network_mode: host          # binds directly to WSL2 network — accessible from Windows
+    ports:
+      - "8083:8083"
     env_file:
       - .env
     environment:
-      # Use localhost + host-mapped ports (host network mode, no container DNS)
+      # Use Docker internal service names — works on all platforms
+      # (Linux, Docker Desktop Windows/Mac, WSL2)
       APP_PORT: "8083"
-      QDRANT_URL: http://localhost:6333
+      QDRANT_URL: http://qdrant:6333
       QDRANT_PATH: ""
-      POSTGRES_URL: postgresql+asyncpg://postgres:password@localhost:5433/qa_intelligence
-      REDIS_URL: redis://localhost:6380/0
+      POSTGRES_URL: postgresql+asyncpg://postgres:password@postgres:5432/qa_intelligence
+      REDIS_URL: redis://redis:6379/0
     volumes:
       - ./docs/qa_reports:/app/docs/qa_reports
       - ./repos:/app/repos

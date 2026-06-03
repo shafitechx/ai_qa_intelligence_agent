@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel, ConfigDict
 
 from app.agents.qa_agent import QAIntelligenceAgent
@@ -34,13 +34,22 @@ _agent = QAIntelligenceAgent()
 
 
 @router.post("/analyze", response_model=QAResponse)
-async def analyze_ticket(request: QARequest) -> QAResponse:
+async def analyze_ticket(
+    request: QARequest,
+    x_api_key: str | None = Header(default=None),
+) -> QAResponse:
     """
     Accept a Jira ticket ID and return AI-generated QA coverage.
     Set post_to_jira=true to also post the report as a Jira comment.
+    If QA_API_KEY is configured, the X-API-Key header is required.
     """
+    from app.config import settings
+    if settings.qa_api_key and x_api_key != settings.qa_api_key:
+        raise HTTPException(status_code=401, detail="Invalid or missing X-API-Key")
     try:
         result = await _agent.analyze(request.ticket_id, post_to_jira=request.post_to_jira)
         return QAResponse(ticket_id=request.ticket_id, **result)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=str(exc)) from exc
+        raise HTTPException(status_code=500, detail="Analysis failed. Check server logs.") from exc

@@ -90,10 +90,7 @@ class QAIntelligenceAgent:
         log.info("qa_agent.rag.retrieved", ticket=ticket_id, chunks=len(rag_context))
 
         # Step 3 — Build unified AI context
-        from app.qa_engine.engine import _active_provider
-        ai_context = await _get_context_builder().build(
-            ticket_data, rag_context, provider=_active_provider()
-        )
+        ai_context = await _get_context_builder().build(ticket_data, rag_context)
 
         # Step 3.5 — Inject feedback learnings from past ratings
         from app.qa_engine.feedback_learner import get_feedback_examples

@@ -13,14 +13,12 @@ _EMPTY_AC = "<Define the high level requirements / conditions that must be met b
 
 
 class AIContextBuilder:
-    async def build(self, ticket: dict, rag_chunks: list[dict], provider: str = "") -> dict:
-        # Groq free tier: ~12k token request limit (~48k chars total prompt).
-        # Anthropic: 200k context — use full budget.
-        is_groq = (provider == "groq")
-        _biz  = 4000  if is_groq else 6000
-        _tech = 5000  if is_groq else 8000
-        _qa   = 2000  if is_groq else 4000
-        _hist = 2000  if is_groq else 4000
+    async def build(self, ticket: dict, rag_chunks: list[dict]) -> dict:
+        # Claude 200k context window — use full budgets
+        _biz  = 6000
+        _tech = 8000
+        _qa   = 4000
+        _hist = 4000
 
         business_chunks  = [c for c in rag_chunks if c["source"] == "confluence_docs"]
         technical_chunks = [c for c in rag_chunks if c["source"] in ("github_backend", "github_frontend")]

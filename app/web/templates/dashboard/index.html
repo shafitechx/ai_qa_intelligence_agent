@@ -47,7 +47,7 @@
       </div>
     </div>
     <p class="text-3xl font-bold text-slate-900">${{ "%.4f"|format(stats.total_cost_usd) }}</p>
-    <p class="text-xs text-slate-400 mt-1">Sonnet: $3/MTok in · $15/MTok out — Groq is free</p>
+    <p class="text-xs text-slate-400 mt-1">claude-sonnet-4-6 · $3/MTok input · $15/MTok output</p>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
     <div class="flex items-center justify-between mb-3">
@@ -120,8 +120,7 @@
         </div>
         <div class="flex items-center gap-3 shrink-0">
           {% if r.provider and r.provider != '—' %}
-          <span class="text-xs px-2 py-0.5 rounded-full
-            {% if r.provider == 'groq' %}bg-purple-100 text-purple-700{% else %}bg-blue-100 text-blue-700{% endif %}">
+          <span class="text-xs px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
             {{ r.provider }}
           </span>
           {% endif %}

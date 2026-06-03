@@ -22,6 +22,7 @@ repos/
 qdrant_storage/
 # Generated QA reports — output files, may contain client ticket data
 docs/qa_reports/*.md
+docs/*.md
 # User-edited system prompt — runtime config, not source code
 config/system_prompt.txt
 # Logs

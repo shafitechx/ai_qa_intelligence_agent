@@ -19,6 +19,7 @@
     .report-content blockquote{border-left:3px solid #6366f1;padding-left:1rem;color:#64748b;margin:.75rem 0}
     .report-content hr{border-color:#e2e8f0;margin:1.25rem 0}
     .report-content strong{font-weight:600;color:#1e293b}
+    .bg-indigo-600{background-color: rgb(156 24 46) !important;}
   </style>
 </head>
 <body class="h-full bg-slate-50 antialiased" x-data>
@@ -71,28 +72,55 @@
       {{ navlink("/settings", "Settings", ico_cog) }}
     </nav>
 
-    <!-- Footer / logout -->
+    <!-- Footer / user -->
     <div class="shrink-0 border-t border-slate-700/60 px-4 py-3">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-2">
-          <div class="h-7 w-7 rounded-full bg-indigo-600 flex items-center justify-center">
-            <span class="text-xs font-semibold text-white">A</span>
-          </div>
-          <span class="text-sm font-medium text-slate-300">Admin</span>
+      <div class="flex items-center gap-2">
+        <div class="h-7 w-7 rounded-full bg-indigo-600 flex items-center justify-center shrink-0">
+          <span class="text-xs font-semibold text-white uppercase">{{ current_user[0] if current_user else 'A' }}</span>
         </div>
-        <form method="post" action="/logout">
-          <button type="submit" title="Sign out" class="text-slate-500 hover:text-white transition-colors">
-            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/>
-            </svg>
-          </button>
-        </form>
+        <span class="text-sm font-medium text-slate-300 truncate">{{ current_user }}</span>
       </div>
     </div>
   </aside>
 
   <!-- ── Main content ─────────────────────────────────────────── -->
   <div class="pl-60 flex flex-1 flex-col min-h-full">
+
+    <!-- ── Global topbar ──────────────────────────────────────── -->
+    <div class="sticky top-0 z-30 flex h-12 items-center justify-end border-b border-slate-200 bg-white px-6">
+      <div x-data="{ open: false }" class="relative">
+        <button @click="open = !open" @click.away="open = false"
+                class="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-slate-100 transition-colors">
+          <div class="h-7 w-7 rounded-full bg-indigo-600 flex items-center justify-center shrink-0">
+            <span class="text-xs font-semibold text-white uppercase">{{ current_user[0] if current_user else 'A' }}</span>
+          </div>
+          <span class="text-sm font-medium text-slate-700">{{ current_user }}</span>
+          <svg class="h-3.5 w-3.5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>
+          </svg>
+        </button>
+
+        <!-- Dropdown -->
+        <div x-show="open" x-cloak x-transition
+             class="absolute right-0 mt-1 w-52 rounded-xl border border-slate-200 bg-white shadow-lg py-1 z-50">
+          <div class="px-4 py-2.5 border-b border-slate-100">
+            <p class="text-xs text-slate-400">Signed in as</p>
+            <p class="text-sm font-semibold text-slate-800 truncate">{{ current_user }}</p>
+          </div>
+          <div class="p-1">
+            <form method="post" action="/logout">
+              <button type="submit"
+                      class="w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-red-50 hover:text-red-600 transition-colors">
+                <svg class="h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0013.5 3h-6a2.25 2.25 0 00-2.25 2.25v13.5A2.25 2.25 0 007.5 21h6a2.25 2.25 0 002.25-2.25V15M12 9l-3 3m0 0l3 3m-3-3h12.75"/>
+                </svg>
+                Sign out
+              </button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
 
     {% block page_header %}{% endblock %}
 

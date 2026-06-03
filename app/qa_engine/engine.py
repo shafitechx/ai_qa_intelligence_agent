@@ -1,9 +1,7 @@
 """
 QA Intelligence Engine: sends structured context to an LLM and parses the response.
 
-Provider priority (first key found wins):
-  1. Groq  — GROQ_API_KEY   (free, fast, llama-3.3-70b-versatile)
-  2. Anthropic — ANTHROPIC_API_KEY  (claude-sonnet-4-6)
+Provider: Anthropic Claude (ANTHROPIC_API_KEY required).
 
 Jira ticket guard: LLM calls are blocked unless context["ticket_id"] matches
 a real Jira key pattern (e.g. BT-9367, NLTS-201). Never call the LLM for demo
@@ -96,13 +94,11 @@ _ZERO_USAGE: dict = {
 
 
 def _active_provider() -> str:
-    if settings.groq_api_key:
-        return "groq"
-    if settings.anthropic_api_key:
-        return "anthropic"
-    raise RuntimeError(
-        "No LLM API key configured. Set GROQ_API_KEY or ANTHROPIC_API_KEY in .env"
-    )
+    if not settings.anthropic_api_key:
+        raise RuntimeError(
+            "ANTHROPIC_API_KEY is not set. Add it to .env to enable QA analysis."
+        )
+    return "anthropic"
 
 
 def _calc_anthropic_cost(model: str, input_tokens: int, output_tokens: int) -> float:
@@ -136,16 +132,13 @@ class QAIntelligenceEngine:
                 "LLM calls are only permitted for real Jira tickets."
             )
 
-        provider = _active_provider()
+        _active_provider()  # raises if key not configured
         system_prompt = build_system_prompt()
         user_prompt = build_user_prompt(context)
 
-        log.info("qa_engine.generate.start", ticket=ticket_id, provider=provider)
+        log.info("qa_engine.generate.start", ticket=ticket_id, provider="anthropic")
 
-        if provider == "groq":
-            raw, usage = await self._call_groq(system_prompt, user_prompt)
-        else:
-            raw, usage = await self._call_anthropic(system_prompt, user_prompt)
+        raw, usage = await self._call_anthropic(system_prompt, user_prompt)
 
         log.info(
             "qa_engine.generate.done",
@@ -156,27 +149,6 @@ class QAIntelligenceEngine:
             cost_usd=usage["cost_usd"],
         )
         return self._parse_response(raw), usage
-
-    async def _call_groq(self, system_prompt: str, user_prompt: str) -> tuple[str, dict]:
-        from groq import AsyncGroq
-        client = AsyncGroq(api_key=settings.groq_api_key)
-        response = await client.chat.completions.create(
-            model=settings.groq_model,
-            max_tokens=8192,
-            temperature=0.2,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user",   "content": user_prompt},
-            ],
-        )
-        usage = response.usage
-        return response.choices[0].message.content, {
-            "input_tokens":  usage.prompt_tokens if usage else 0,
-            "output_tokens": usage.completion_tokens if usage else 0,
-            "cost_usd":      0.0,  # Groq free tier
-            "provider":      "groq",
-            "model":         settings.groq_model,
-        }
 
     async def _call_anthropic(self, system_prompt: str, user_prompt: str) -> tuple[str, dict]:
         import anthropic

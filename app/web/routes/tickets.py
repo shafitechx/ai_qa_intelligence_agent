@@ -11,6 +11,9 @@ from app.web.templates_config import render
 log = structlog.get_logger()
 router = APIRouter()
 
+_VALID_LAYERS = {"frontend", "backend"}
+_VALID_CATEGORIES = {"positive", "negative", "edge_cases"}
+
 
 @router.get("", response_class=HTMLResponse)
 async def tickets_list(request: Request, q: str = "") -> HTMLResponse:
@@ -56,7 +59,8 @@ async def ticket_detail(request: Request, report_id: str) -> HTMLResponse:
 
     # Fallback: treat report_id as a ticket_id and load the .md file
     if not report:
-        md_path = Path("docs/qa_reports") / f"{report_id}_qa_coverage.md"
+        safe_id = Path(report_id).name  # strip any directory traversal components
+        md_path = Path("docs/qa_reports") / f"{safe_id}_qa_coverage.md"
         if md_path.exists():
             report = {
                 "id":               report_id,
@@ -212,7 +216,13 @@ async def save_feedback(request: Request, report_id: str) -> JSONResponse:
     test_text  = (body.get("test_text") or "").strip()
     rating     = (body.get("rating") or "").strip()
 
-    if not layer or not category or test_index is None or rating not in ("up", "down"):
+    if (
+        layer not in _VALID_LAYERS
+        or category not in _VALID_CATEGORIES
+        or test_index is None
+        or not isinstance(test_index, int)
+        or rating not in ("up", "down")
+    ):
         return JSONResponse({"success": False, "error": "Invalid payload"}, status_code=400)
 
     try:
