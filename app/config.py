@@ -9,23 +9,30 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""
     claude_model: str = "claude-sonnet-4-6"
 
+    # Groq (free — used when GROQ_API_KEY is set, takes priority over Anthropic)
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+
     # Embeddings (fastembed — no API key required)
     fastembed_model: str = "BAAI/bge-small-en-v1.5"
     fastembed_dimensions: int = 384
 
     # Jira
-    jira_url: str
-    jira_email: str
-    jira_api_token: str
+    # Tier-2 connection credentials default to "" — they are stored in the DB
+    # (app_credential table) and overlaid onto this singleton at startup. .env
+    # is only a fallback / one-time seed source. See app/qa_engine/credentials.py.
+    jira_url: str = ""
+    jira_email: str = ""
+    jira_api_token: str = ""
     jira_webhook_secret: str = ""
     jira_trigger_statuses: str = "Ready For QA,QA Review,Development Complete"
 
     # Confluence
-    confluence_url: str
+    confluence_url: str = ""
     confluence_api_token: str = ""  # defaults to jira token
 
     # GitHub
-    github_pat: str
+    github_pat: str = ""
     github_backend_repo: str = ""
     github_frontend_repo: str = ""
     github_qa_repo: str = ""
@@ -55,6 +62,12 @@ class Settings(BaseSettings):
     # Security
     allowed_origins: str = ""          # Comma-separated allowed CORS origins; empty = localhost only
     qa_api_key: str = ""               # If set, required as X-API-Key header on POST /qa/analyze
+    credential_enc_key: str = ""       # Source for encrypting DB-stored credentials; falls back to secret_key
+
+    # QMetry
+    qmetry_api_key: str = ""
+    qmetry_project_key: str = "BT"
+    qmetry_folder_id: int = 0          # Default folder ID for AI-generated test cases
 
     @property
     def trigger_statuses(self) -> list[str]:

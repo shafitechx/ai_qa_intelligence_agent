@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# AI QA Intelligence Agent — one-command local setup (run from WSL)
-set -euo pipefail
+# AI QA Intelligence Agent — one-command local setup (run from WSL / Git Bash / Linux / macOS)
+# If a _backup/ folder is present (from backup.sh), it restores the database and
+# vectors automatically on first run. Safe to re-run — it never clobbers existing data.
+set -uo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$PROJECT_DIR"
@@ -24,7 +26,8 @@ if [[ ! -f .env ]]; then
     if [[ -f .env.example ]]; then
         cp .env.example .env
         warn "Please edit .env with your credentials before first use."
-        warn "At minimum set: ADMIN_PASSWORD, SECRET_KEY, and at least one of GROQ_API_KEY or ANTHROPIC_API_KEY"
+        warn "At minimum set: ADMIN_PASSWORD, SECRET_KEY, CREDENTIAL_ENC_KEY, and at least one of GROQ_API_KEY or ANTHROPIC_API_KEY"
+        warn "CREDENTIAL_ENC_KEY encrypts DB-stored credentials — set it now and never change it (see .env.example)."
     else
         fail ".env.example not found. Cannot create .env."
     fi
@@ -41,12 +44,62 @@ if ! docker info &>/dev/null; then
 fi
 ok "Docker is running"
 
-# ── 3. Build and start all services ─────────────────────────────
+# ── 3. Restore from backup (only if _backup/ present and DB is fresh) ────────
+if [[ -f _backup/db.sql ]]; then
+    info "Backup detected (_backup/) — preparing to restore..."
+
+    # Bring up infrastructure first so volumes + the empty DB exist
+    docker compose up -d postgres qdrant redis >/dev/null 2>&1 || true
+
+    # Wait for Postgres
+    printf "     Waiting for Postgres..."
+    pg_ready=""
+    for _ in $(seq 1 30); do
+        if docker exec qa_postgres pg_isready -U postgres &>/dev/null; then pg_ready="yes"; echo -e " ${GREEN}READY${NC}"; break; fi
+        sleep 2; printf "."
+    done
+    [[ -z "$pg_ready" ]] && warn "Postgres slow to start — continuing."
+
+    # Only restore if the database has NOT been initialised yet (avoids clobbering on re-run)
+    HAS_DATA=$(docker exec qa_postgres psql -U postgres -d qa_intelligence -tAc "SELECT to_regclass('public.qa_reports')" 2>/dev/null | tr -d '[:space:]' || echo "")
+    if [[ "$HAS_DATA" == "qa_reports" ]]; then
+        warn "Database already has data — skipping restore (your existing data is kept)."
+    else
+        info "Restoring database..."
+        if docker exec -i qa_postgres psql -U postgres -d qa_intelligence < _backup/db.sql >/dev/null 2>&1; then
+            ok "Database restored"
+        else
+            warn "Database restore finished with warnings (usually harmless on a fresh DB)."
+        fi
+
+        if [[ -f _backup/qdrant_data.tar.gz ]]; then
+            info "Restoring Qdrant vectors..."
+            # Resolve the exact volume qa_qdrant uses (avoids matching another project's *_qdrant_data)
+            QVOL=$(docker inspect qa_qdrant --format '{{range .Mounts}}{{if eq .Destination "/qdrant/storage"}}{{.Name}}{{end}}{{end}}' 2>/dev/null)
+            if [[ -n "${QVOL:-}" ]]; then
+                docker compose stop qdrant >/dev/null 2>&1 || true
+                if docker run --rm -v "$QVOL":/data -v "$(pwd)/_backup":/backup alpine \
+                    sh -c "rm -rf /data/* && tar xzf /backup/qdrant_data.tar.gz -C /data" >/dev/null 2>&1; then
+                    ok "Qdrant vectors restored"
+                else
+                    warn "Qdrant restore failed — re-index later from the Knowledge Base page."
+                fi
+                docker compose start qdrant >/dev/null 2>&1 || true
+            else
+                warn "Qdrant volume not found — re-index later from the Knowledge Base page."
+            fi
+        else
+            warn "No Qdrant backup — re-index later from the Knowledge Base page."
+        fi
+    fi
+fi
+
+# ── 4. Build and start all services ─────────────────────────────
 info "Building and starting all services (this may take a few minutes on first run)..."
 docker compose up --build -d
 ok "docker compose up --build -d complete"
 
-# ── 4. Wait for infrastructure health ───────────────────────────
+# ── 5. Wait for infrastructure health ───────────────────────────
 info "Waiting for infrastructure services..."
 
 wait_healthy() {
@@ -85,7 +138,7 @@ while (( elapsed < 30 )); do
     sleep 2; (( elapsed += 2 )); printf "."
 done
 
-# ── 5. Wait for app health endpoint ─────────────────────────────
+# ── 6. Wait for app health endpoint ─────────────────────────────
 info "Waiting for app to become ready..."
 APP_PORT=8083
 elapsed=0
@@ -101,10 +154,10 @@ if (( elapsed >= 60 )); then
     warn "App health check timed out. Check logs: docker logs qa_app -f"
 fi
 
-# ── 6. Get WSL IP ────────────────────────────────────────────────
+# ── 7. Get WSL IP ────────────────────────────────────────────────
 WSL_IP=$(hostname -I 2>/dev/null | awk '{print $1}' || echo "localhost")
 
-# ── 7. Summary ───────────────────────────────────────────────────
+# ── 8. Summary ───────────────────────────────────────────────────
 echo ""
 echo -e "${GREEN}============================================================${NC}"
 echo -e "${GREEN}  All services running${NC}"
@@ -112,7 +165,7 @@ echo ""
 echo -e "  Service      Port    URL"
 echo -e "  ─────────────────────────────────────────────────────────"
 echo -e "  App          8083    ${CYAN}http://${WSL_IP}:8083${NC}  (from Windows)"
-echo -e "  App          8083    http://localhost:8083  (from WSL)"
+echo -e "  App          8083    http://localhost:8083  (from WSL / Mac / Linux)"
 echo -e "  Postgres     5433    postgresql://localhost:5433/qa_intelligence"
 echo -e "  Qdrant       6333    http://localhost:6333/dashboard"
 echo -e "  Redis        6380    redis://localhost:6380"

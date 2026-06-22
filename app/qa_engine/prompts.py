@@ -137,7 +137,16 @@ If feature includes pagination: test page boundaries and data refresh.
 STEP 6 — TEST FORMAT
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-  Every test: "Verify [RealEntityName] [specific behavior] [expected outcome] - [STATUS]"
+  Every test is a JSON object with 3 fields:
+    "text"           — "Verify [RealEntityName] [specific behavior] [expected outcome] - [STATUS]"
+    "maps_to_ac"     — array of AC IDs this test covers, e.g. ["AC 1"] or ["AC 1", "AC 2"]
+                       Use the AC IDs provided in the Acceptance Criteria section of the prompt.
+                       If no ACs are listed, use ["AC 1"] for all tests.
+    "automation_hint"— one of: "api" | "ui" | "db" | "manual"
+                       api    = REST API endpoint test → will become Postman/Newman
+                       ui     = browser/component interaction → will become Cypress
+                       db     = database state verification → will become Postman+DB
+                       manual = requires human judgment (UX, visual, accessibility) → no script
 
   STATUS values:
     DESIGNED       — AI-generated, not yet executed (default for all new tests)
@@ -198,24 +207,24 @@ Respond ONLY with valid JSON — no prose before or after. Use this exact schema
   },
   "frontend": {
     "positive": [
-      "Verify [ComponentName] renders [expected state] when [condition] - DESIGNED"
+      {"text": "Verify [ComponentName] renders [expected state] when [condition] - DESIGNED", "maps_to_ac": ["AC 1"], "automation_hint": "ui"}
     ],
     "negative": [
-      "Verify [ComponentName] shows [error message] when [invalid condition] - DESIGNED"
+      {"text": "Verify [ComponentName] shows [error message] when [invalid condition] - DESIGNED", "maps_to_ac": ["AC 2"], "automation_hint": "ui"}
     ],
     "edge_cases": [
-      "Verify [ComponentName] handles [edge condition] without [failure mode] - DESIGNED"
+      {"text": "Verify [ComponentName] handles [edge condition] without [failure mode] - DESIGNED", "maps_to_ac": ["AC 1"], "automation_hint": "manual"}
     ]
   },
   "backend": {
     "positive": [
-      "Verify [POST /api/v1/endpoint] returns 200 with [expected payload] when [valid input] - DESIGNED"
+      {"text": "Verify [POST /api/v1/endpoint] returns 200 with [expected payload] when [valid input] - DESIGNED", "maps_to_ac": ["AC 1"], "automation_hint": "api"}
     ],
     "negative": [
-      "Verify [ServiceName] returns 422 with [error detail] when [invalid condition] - DESIGNED"
+      {"text": "Verify [ServiceName] returns 422 with [error detail] when [invalid condition] - DESIGNED", "maps_to_ac": ["AC 2"], "automation_hint": "api"}
     ],
     "edge_cases": [
-      "Verify [endpoint/service] handles [concurrent/boundary condition] without [failure] - DESIGNED"
+      {"text": "Verify [endpoint/service] handles [concurrent/boundary condition] without [failure] - DESIGNED", "maps_to_ac": ["AC 1"], "automation_hint": "api"}
     ]
   },
   "regression_impact": ["ModuleName — impact description"],
@@ -297,6 +306,24 @@ def _build_feedback_section(context: dict) -> str:
     return "\n".join(lines)
 
 
+def _build_ac_section(context: dict) -> str:
+    """Format extracted ACs as a structured section for the prompt."""
+    acs = context.get("parsed_acceptance_criteria") or []
+    flags = context.get("unleash_flags") or []
+    if not acs and not flags:
+        return ""
+    lines = ["\n---\n\n## Structured Acceptance Criteria (use these AC IDs in maps_to_ac)\n"]
+    for ac in acs:
+        lines.append(f"**{ac['id']} — {ac['title']}**")
+        lines.append(ac["text"][:400])
+        lines.append("")
+    if flags:
+        lines.append(f"**Unleash Feature Flags:** {', '.join(flags)}")
+        lines.append("→ Generate flag-ON and flag-OFF test cases for each flag above.")
+        lines.append("")
+    return "\n".join(lines)
+
+
 def build_user_prompt(context: dict) -> str:
     parent_ctx = context.get("parent_context") or "None"
     comments   = "\n".join(context.get("recent_comments", [])[:10]) or "None"
@@ -312,7 +339,7 @@ def build_user_prompt(context: dict) -> str:
 
 **Acceptance Criteria:**
 {context.get("acceptance_criteria", "Not provided")[:3000]}
-
+{_build_ac_section(context)}
 **Parent Ticket:**
 {parent_ctx[:2000]}
 

@@ -61,8 +61,10 @@ async def _process_ticket(ticket_id: str) -> None:
     log.info("webhook.processing", ticket=ticket_id)
     try:
         agent = QAIntelligenceAgent()
-        await agent.analyze(ticket_id, post_to_jira=True)
-        log.info("webhook.posted", ticket=ticket_id)
+        # Generate + save only — no auto-post to Jira. A human reviews the test
+        # cases and pushes approved ones to QMetry from the report page.
+        await agent.analyze(ticket_id, post_to_jira=False)
+        log.info("webhook.generated", ticket=ticket_id)
         await _mark_processed(ticket_id)
     except Exception as exc:
         log.error("webhook.process_failed", ticket=ticket_id, error=str(exc))

@@ -183,21 +183,101 @@
   {% endif %}
 </div>
 
-<!-- ── Test Coverage with Feedback ───────────────────────────────────────── -->
+<!-- ── QA Review Panel ────────────────────────────────────────────────────── -->
 {% set rj = report.report_json or {} %}
 {% set fe = rj.frontend or {} %}
 {% set be = rj.backend or {} %}
 {% if fe or be %}
-<div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 overflow-hidden max-w-5xl">
+<div class="bg-white rounded-xl border border-slate-200 shadow-sm mb-6 overflow-hidden max-w-5xl"
+     x-data="reviewPanel('{{ report.id }}')">
+
+  <!-- Header -->
   <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100">
     <div>
-      <h2 class="font-semibold text-slate-900">Test Coverage</h2>
-      <p class="text-xs text-slate-500 mt-0.5">Rate each test case — feedback is used to improve future reports</p>
+      <h2 class="font-semibold text-slate-900">QA Review</h2>
+      <p class="text-xs text-slate-500 mt-0.5">Review each test case — approved tests will be pushed to QMetry</p>
     </div>
-    <div id="feedback-summary" class="text-xs text-slate-400"></div>
+    <div class="flex items-center gap-3">
+      <!-- Summary chips -->
+      <span class="text-xs text-slate-500" x-text="summaryText()"></span>
+      <!-- Bulk Approve -->
+      <button @click="bulkApprove()"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 transition-colors">
+        Approve All Pending
+      </button>
+      <!-- Push to QMetry -->
+      <button @click="pushToQMetry()"
+              :disabled="pushing"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white transition-colors">
+        <svg x-show="!pushing" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+        </svg>
+        <svg x-show="pushing" x-cloak class="h-3.5 w-3.5 animate-spin" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"/>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
+        </svg>
+        <span x-text="pushing ? 'Pushing…' : 'Push Approved to QMetry'"></span>
+      </button>
+    </div>
   </div>
-  <div class="p-6 space-y-8">
 
+  <!-- Push result banner -->
+  <div x-show="pushMsg" x-cloak
+       class="px-6 py-3 border-b text-xs font-medium"
+       :class="pushOk ? 'bg-emerald-50 text-emerald-700 border-emerald-100' : 'bg-red-50 text-red-700 border-red-100'"
+       x-text="pushMsg"></div>
+
+  <!-- QMetry folder info bar — always visible on review panel -->
+  <div class="px-6 py-3 border-b border-slate-100 bg-slate-50 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-2 text-xs text-slate-600">
+      <svg class="h-3.5 w-3.5 text-slate-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z"/>
+      </svg>
+      <span>QMetry folder:</span>
+      <span class="font-medium text-slate-800" x-text="qmetryFolder.name || 'AI Generated (default)'"></span>
+      <span class="text-slate-400" x-show="qmetryFolder.id" x-text="'(ID: ' + qmetryFolder.id + ')'"></span>
+      <span class="text-slate-400 italic" x-show="!qmetryFolder.id">— set a sub-folder to organise by ticket →</span>
+    </div>
+    <!-- Set sub-folder button -->
+    <div x-data="{open:false, fid:'', fname:''}" class="flex items-center gap-2">
+      <button @click="open=!open" class="text-xs text-indigo-600 hover:text-indigo-800 font-medium">
+        Set sub-folder
+      </button>
+      <div x-show="open" x-cloak class="flex items-center gap-2">
+        <input x-model="fid" type="number" placeholder="Folder ID"
+               class="w-24 rounded border border-slate-300 px-2 py-1 text-xs focus:border-indigo-400 outline-none">
+        <input x-model="fname" type="text" placeholder="Folder name"
+               class="w-48 rounded border border-slate-300 px-2 py-1 text-xs focus:border-indigo-400 outline-none">
+        <button @click="setFolder(parseInt(fid), fname); open=false"
+                class="px-2 py-1 rounded text-xs font-semibold bg-indigo-600 text-white hover:bg-indigo-700">
+          Save
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AC context strip (if ACs were parsed) -->
+  {% if report.acceptance_criteria_parsed %}
+  <div class="px-6 py-3 bg-indigo-50 border-b border-indigo-100">
+    <p class="text-xs font-semibold text-indigo-700 mb-1.5">Acceptance Criteria from ticket:</p>
+    <div class="flex flex-wrap gap-2">
+      {% for ac in report.acceptance_criteria_parsed %}
+      <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-white border border-indigo-200 text-indigo-700 font-medium"
+            title="{{ ac.text[:200] }}">
+        {{ ac.id }}{% if ac.title %} — {{ ac.title[:50] }}{% endif %}
+      </span>
+      {% endfor %}
+      {% for flag in report.unleash_flags or [] %}
+      <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs bg-amber-50 border border-amber-200 text-amber-700 font-medium">
+        🚩 {{ flag }}
+      </span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Test cases -->
+  <div class="p-6 space-y-8">
     {% for layer_key, layer_label, dot_color, text_color in [
       ('frontend', 'Frontend Tests', 'bg-indigo-500', 'text-indigo-700'),
       ('backend',  'Backend Tests',  'bg-violet-500', 'text-violet-700'),
@@ -218,29 +298,100 @@
       ] %}
       {% set tests = layer[cat_key] or [] %}
       {% if tests %}
-      <div class="mb-5">
+      <div class="mb-6">
         <p class="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">{{ cat_label }}</p>
-        <div class="space-y-1.5">
+        <div class="space-y-2">
           {% for test in tests %}
-          <div class="test-row group flex items-start gap-2 px-3 py-2.5 rounded-lg border border-transparent hover:border-slate-200 hover:bg-slate-50 transition-colors"
+          {% set test_text = test.text if test is mapping else test %}
+          {% set test_ac   = test.maps_to_ac if test is mapping else [] %}
+          {% set test_hint = test.automation_hint if test is mapping else '' %}
+          {% set rkey = layer_key ~ ':' ~ cat_key ~ ':' ~ loop.index0 %}
+          <div class="rounded-lg border border-slate-200 overflow-hidden"
+               :class="statusClass('{{ rkey }}')"
                data-layer="{{ layer_key }}" data-category="{{ cat_key }}" data-index="{{ loop.index0 }}">
-            <span class="flex-1 text-sm text-slate-700 leading-relaxed">{{ test }}</span>
-            <div class="flex items-center gap-1 shrink-0 pt-0.5 opacity-0 group-hover:opacity-100 transition-opacity" id="fb-btns-{{ layer_key }}-{{ cat_key }}-{{ loop.index0 }}">
-              <button class="thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-emerald-600 hover:bg-emerald-50"
-                      data-layer="{{ layer_key }}" data-category="{{ cat_key }}" data-index="{{ loop.index0 }}" data-rating="up"
-                      title="Good test case">
-                <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M7.493 18.75c-.425 0-.82-.236-.975-.632A7.48 7.48 0 016 15.375c0-1.75.599-3.358 1.602-4.634.151-.192.373-.309.6-.397.473-.183.89-.514 1.212-.924a9.042 9.042 0 012.861-2.4c.723-.384 1.35-.956 1.653-1.715a4.498 4.498 0 00.322-1.672V3a.75.75 0 01.75-.75 2.25 2.25 0 012.25 2.25c0 1.152-.26 2.243-.723 3.218-.266.558.107 1.282.725 1.282h3.126c1.026 0 1.945.694 2.054 1.715.045.422.068.85.068 1.285a11.95 11.95 0 01-2.649 7.521c-.388.482-.987.729-1.605.729H14.23c-.483 0-.964-.078-1.423-.23l-3.114-1.04a4.501 4.501 0 00-1.423-.23h-.777zM2.331 10.977a11.969 11.969 0 00-.831 4.398 12 12 0 00.52 3.507c.26.85 1.084 1.368 1.973 1.368H4.9c.445 0 .72-.498.523-.898a8.963 8.963 0 01-.924-3.977c0-1.708.476-3.305 1.302-4.666.245-.403-.028-.959-.5-.959H4.25c-.832 0-1.612.453-1.918 1.227z"/>
-                </svg>
-              </button>
-              <button class="thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-rose-600 hover:bg-rose-50"
-                      data-layer="{{ layer_key }}" data-category="{{ cat_key }}" data-index="{{ loop.index0 }}" data-rating="down"
-                      title="Needs improvement">
-                <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">
-                  <path d="M15.73 5.25h1.035A7.465 7.465 0 0118 9.375a7.465 7.465 0 01-1.235 4.125h-.148c-.806 0-1.534.446-2.031 1.08a9.04 9.04 0 01-2.861 2.4c-.723.384-1.35.956-1.653 1.715a4.498 4.498 0 00-.322 1.672V21a.75.75 0 01-.75.75 2.25 2.25 0 01-2.25-2.25c0-1.152.26-2.243.723-3.218.266-.558-.107-1.282-.725-1.282H3.622c-1.026 0-1.945-.694-2.054-1.715A12.134 12.134 0 011.5 12c0-2.848.992-5.464 2.649-7.521.388-.482.987-.729 1.605-.729H9.77c.483 0 .964.078 1.423.23l3.114 1.04a4.501 4.501 0 001.423.23zM21.669 13.023c.536-1.362.831-2.845.831-4.398 0-1.22-.182-2.398-.52-3.507-.26-.85-1.084-1.368-1.973-1.368H19.1c-.445 0-.72.498-.523.898.591 1.2.924 2.55.924 3.977a8.959 8.959 0 01-1.302 4.666c-.245.403.028.959.5.959h1.053c.832 0 1.612-.453 1.918-1.227z"/>
-                </svg>
-              </button>
+
+            <!-- Test text row -->
+            <div class="flex items-start gap-3 px-4 py-3">
+              <!-- Status icon -->
+              <div class="mt-0.5 shrink-0">
+                <template x-if="getStatus('{{ rkey }}') === 'approved'">
+                  <svg class="h-4 w-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </template>
+                <template x-if="getStatus('{{ rkey }}') === 'rejected'">
+                  <svg class="h-4 w-4 text-red-500" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                </template>
+                <template x-if="getStatus('{{ rkey }}') === 'needs_clarification'">
+                  <svg class="h-4 w-4 text-amber-500" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" d="M9.879 7.519c1.171-1.025 3.071-1.025 4.242 0 1.172 1.025 1.172 2.687 0 3.712-.203.179-.43.326-.67.442-.745.361-1.45.999-1.45 1.827v.75M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9 5.25h.008v.008H12v-.008z"/></svg>
+                </template>
+                <template x-if="getStatus('{{ rkey }}') === 'pending' || !getStatus('{{ rkey }}')">
+                  <svg class="h-4 w-4 text-slate-300" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor"><circle cx="12" cy="12" r="9"/></svg>
+                </template>
+              </div>
+
+              <!-- Test text + AC badge -->
+              <div class="flex-1 min-w-0">
+                <p class="text-sm text-slate-700 leading-relaxed">{{ test_text }}</p>
+                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                  {% if test_ac %}
+                  {% for ac_id in test_ac %}
+                  <span class="text-xs px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-600 border border-indigo-100 font-medium">{{ ac_id }}</span>
+                  {% endfor %}
+                  {% endif %}
+                  {% if test_hint %}
+                  <span class="text-xs px-1.5 py-0.5 rounded
+                    {% if test_hint == 'api' %}bg-violet-50 text-violet-600 border border-violet-100
+                    {% elif test_hint == 'ui' %}bg-blue-50 text-blue-600 border border-blue-100
+                    {% elif test_hint == 'db' %}bg-orange-50 text-orange-600 border border-orange-100
+                    {% else %}bg-slate-100 text-slate-500 border border-slate-200{% endif %}
+                    font-medium">{{ test_hint }}</span>
+                  {% endif %}
+                  <!-- QMetry pushed indicator -->
+                  <template x-if="getQMetryId('{{ rkey }}')">
+                    <span class="text-xs px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium"
+                          x-text="'QM: ' + getQMetryId('{{ rkey }}')"></span>
+                  </template>
+                </div>
+              </div>
+
+              <!-- Review controls -->
+              <div class="shrink-0 flex items-center gap-2">
+                <select data-rkey="{{ rkey }}"
+                        data-test-text="{{ test_text | e }}"
+                        data-test-ac="{{ (test_ac or []) | join(',') | e }}"
+                        data-auto-hint="{{ test_hint | e }}"
+                        @change="setStatusFromEl($event)"
+                        :value="getStatus('{{ rkey }}') || 'pending'"
+                        class="text-xs rounded-lg border border-slate-300 px-2 py-1.5 text-slate-700 bg-white focus:border-indigo-400 outline-none transition">
+                  <option value="pending">Pending</option>
+                  <option value="approved">✓ Approved</option>
+                  <option value="needs_clarification">? Needs Clarification</option>
+                  <option value="rejected">✗ Rejected</option>
+                </select>
+                <!-- Automation candidate toggle — only when approved -->
+                <template x-if="getStatus('{{ rkey }}') === 'approved'">
+                  <label class="flex items-center gap-1 cursor-pointer text-xs text-slate-600"
+                         title="Mark as Automation Candidate">
+                    <input type="checkbox"
+                           data-rkey="{{ rkey }}"
+                           :checked="getAutoCand('{{ rkey }}')"
+                           @change="toggleAutoCand('{{ rkey }}', $event.target.checked)"
+                           class="h-3.5 w-3.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
+                    Auto
+                  </label>
+                </template>
+              </div>
             </div>
+
+            <!-- Clarification note (shown when needs_clarification) -->
+            <template x-if="getStatus('{{ rkey }}') === 'needs_clarification'">
+              <div class="px-4 pb-3 border-t border-amber-100 bg-amber-50">
+                <textarea rows="2" placeholder="Describe what needs clarification..."
+                          :value="getNote('{{ rkey }}')"
+                          @blur="saveNote('{{ rkey }}', $event.target.value)"
+                          class="mt-2 w-full rounded-lg border border-amber-200 px-3 py-2 text-xs text-slate-700 bg-white focus:border-amber-400 outline-none transition resize-none"></textarea>
+              </div>
+            </template>
+
           </div>
           {% endfor %}
         </div>
@@ -250,7 +401,23 @@
     </div>
     {% endif %}
     {% endfor %}
-
+  </div>
+</div>
+{% else %}
+<!-- No structured tests parsed from this report -->
+<div class="bg-white rounded-xl border border-amber-200 shadow-sm mb-6 px-6 py-5 max-w-5xl">
+  <div class="flex items-start gap-3">
+    <svg class="h-5 w-5 text-amber-500 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m-9.303 3.376c-.866 1.5.217 3.374 1.948 3.374h14.71c1.73 0 2.813-1.874 1.948-3.374L13.949 3.378c-.866-1.5-3.032-1.5-3.898 0L2.697 16.126zM12 15.75h.007v.008H12v-.008z"/>
+    </svg>
+    <div>
+      <p class="font-semibold text-slate-900">No structured test cases in this report</p>
+      <p class="text-sm text-slate-500 mt-1">
+        The analysis ran but produced no parseable Frontend/Backend test cases — usually a
+        malformed LLM response. The raw report (if any) is shown below. Re-run the analysis for
+        <span class="font-mono">{{ report.ticket_id }}</span> to regenerate.
+      </p>
+    </div>
   </div>
 </div>
 {% endif %}
@@ -330,98 +497,174 @@
     }
   });
 
-  // ── Thumbs feedback ────────────────────────────────────────────────────
-  const feedbackState = {}; // "layer:category:index" → "up" | "down"
+  // ── QA Review Panel (Alpine component) ────────────────────────────────────
+  function reviewPanel(reportId) {
+    return {
+      reviews: {},   // key "layer:category:index" → {status, automation_candidate, automation_hint, clarification_note, maps_to_ac, qmetry_test_id}
+      pushing: false,
+      pushMsg: '',
+      pushOk:  false,
+      qmetryFolder: {
+        id:   {{ report.qmetry_folder_id | tojson }},
+        name: {{ (report.qmetry_folder_name or '') | tojson }},
+      },
 
-  function fbKey(layer, category, index) {
-    return `${layer}:${category}:${index}`;
-  }
-
-  function applyButtonState(btn, activeRating) {
-    const isUp = btn.dataset.rating === 'up';
-    const isActive = btn.dataset.rating === activeRating;
-    if (isActive) {
-      btn.className = isUp
-        ? 'thumbs-btn p-1.5 rounded-md transition-colors bg-emerald-100 text-emerald-700'
-        : 'thumbs-btn p-1.5 rounded-md transition-colors bg-rose-100 text-rose-700';
-    } else {
-      btn.className = isUp
-        ? 'thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-emerald-600 hover:bg-emerald-50'
-        : 'thumbs-btn p-1.5 rounded-md transition-colors text-slate-300 hover:text-rose-600 hover:bg-rose-50';
-    }
-  }
-
-  function applyAllFeedback() {
-    document.querySelectorAll('.thumbs-btn').forEach(btn => {
-      const key = fbKey(btn.dataset.layer, btn.dataset.category, btn.dataset.index);
-      const rating = feedbackState[key] || null;
-      applyButtonState(btn, rating);
-      // Keep button group visible if this row has any rating
-      const btnGroup = document.getElementById(`fb-btns-${btn.dataset.layer}-${btn.dataset.category}-${btn.dataset.index}`);
-      if (btnGroup && rating) btnGroup.classList.remove('opacity-0');
-    });
-    updateFeedbackSummary();
-  }
-
-  function updateFeedbackSummary() {
-    const el = document.getElementById('feedback-summary');
-    if (!el) return;
-    const up   = Object.values(feedbackState).filter(v => v === 'up').length;
-    const down = Object.values(feedbackState).filter(v => v === 'down').length;
-    if (up + down === 0) { el.textContent = ''; return; }
-    el.textContent = `${up} 👍  ${down} 👎`;
-  }
-
-  // Load existing feedback on page load
-  fetch(`/tickets/${REPORT_ID}/feedback`)
-    .then(r => r.json())
-    .then(data => {
-      (data.feedback || []).forEach(f => {
-        feedbackState[fbKey(f.layer, f.category, f.test_index)] = f.rating;
-      });
-      applyAllFeedback();
-    })
-    .catch(() => {});
-
-  // Handle thumbs clicks
-  document.querySelectorAll('.thumbs-btn').forEach(btn => {
-    btn.addEventListener('click', async (e) => {
-      e.stopPropagation();
-      const layer    = btn.dataset.layer;
-      const category = btn.dataset.category;
-      const index    = parseInt(btn.dataset.index);
-      const rating   = btn.dataset.rating;
-      const key      = fbKey(layer, category, index);
-      const current  = feedbackState[key] || null;
-      const newRating = current === rating ? null : rating; // toggle off if same
-
-      // Optimistic update
-      if (newRating) feedbackState[key] = newRating;
-      else delete feedbackState[key];
-      applyAllFeedback();
-
-      try {
-        if (newRating === null) {
-          await fetch(`/tickets/${REPORT_ID}/feedback?layer=${layer}&category=${category}&test_index=${index}`, {
-            method: 'DELETE',
+      async init() {
+        try {
+          const r    = await fetch(`/tickets/${reportId}/review`);
+          const data = await r.json();
+          (data.reviews || []).forEach(rv => {
+            const k = `${rv.layer}:${rv.category}:${rv.test_index}`;
+            this.reviews[k] = rv;
           });
-        } else {
-          const testRow = btn.closest('.test-row');
-          const testText = testRow ? (testRow.querySelector('span')?.textContent?.trim() || '') : '';
-          await fetch(`/tickets/${REPORT_ID}/feedback`, {
+        } catch(e) {}
+      },
+
+      getReview(key)    { return this.reviews[key] || {}; },
+      getStatus(key)    { return this.getReview(key).status || 'pending'; },
+      getAutoCand(key)  { return this.getReview(key).automation_candidate || false; },
+      getNote(key)      { return this.getReview(key).clarification_note || ''; },
+      getQMetryId(key)  { return this.getReview(key).qmetry_test_id || ''; },
+
+      statusClass(key) {
+        const s = this.getStatus(key);
+        if (s === 'approved')            return 'border-emerald-200 bg-emerald-50/30';
+        if (s === 'rejected')            return 'border-red-200 bg-red-50/30';
+        if (s === 'needs_clarification') return 'border-amber-200 bg-amber-50/30';
+        return 'border-slate-200';
+      },
+
+      summaryText() {
+        const vals = Object.values(this.reviews);
+        const approved = vals.filter(v => v.status === 'approved').length;
+        const rejected = vals.filter(v => v.status === 'rejected').length;
+        const clarify  = vals.filter(v => v.status === 'needs_clarification').length;
+        const autoCand = vals.filter(v => v.automation_candidate).length;
+        if (!vals.length) return 'No reviews yet';
+        return `✓ ${approved} approved (${autoCand} auto)  ✗ ${rejected} rejected  ? ${clarify} clarify`;
+      },
+
+      setStatusFromEl(event) {
+        const el   = event.target;
+        const key  = el.dataset.rkey;
+        const text = el.dataset.testText || '';
+        const ac   = el.dataset.testAc ? el.dataset.testAc.split(',').filter(Boolean) : [];
+        const hint = el.dataset.autoHint || '';
+        return this.setStatus(key, el.value, text, ac, hint);
+      },
+
+      async setStatus(key, status, testText, mapsToAc, autoHint) {
+        const existing  = this.reviews[key] || {};
+        let autoCand    = existing.automation_candidate || false;
+        if (status === 'approved' && !existing.automation_candidate) {
+          autoCand = ['api', 'ui', 'db'].includes(autoHint);
+        }
+        if (status !== 'approved') autoCand = false;
+        // Replace full object reference so Alpine v3 detects the change
+        this.reviews = {
+          ...this.reviews,
+          [key]: { ...existing, status, maps_to_ac: mapsToAc, automation_hint: autoHint, automation_candidate: autoCand },
+        };
+        await this._save(key, testText, mapsToAc, autoHint);
+      },
+
+      async toggleAutoCand(key, checked) {
+        const existing = this.reviews[key];
+        if (!existing) return;
+        this.reviews = { ...this.reviews, [key]: { ...existing, automation_candidate: checked } };
+        const rv = this.reviews[key];
+        await this._save(key, rv.test_text || '', rv.maps_to_ac || [], rv.automation_hint || '');
+      },
+
+      async saveNote(key, note) {
+        const existing = this.reviews[key];
+        if (!existing) return;
+        this.reviews = { ...this.reviews, [key]: { ...existing, clarification_note: note } };
+        const rv = this.reviews[key];
+        await this._save(key, rv.test_text || '', rv.maps_to_ac || [], rv.automation_hint || '');
+      },
+
+      async _save(key, testText, mapsToAc, autoHint) {
+        const [layer, category, idx] = key.split(':');
+        const rv = this.reviews[key] || {};
+        try {
+          await fetch(`/tickets/${reportId}/review`, {
             method:  'POST',
             headers: { 'Content-Type': 'application/json' },
-            body:    JSON.stringify({ layer, category, test_index: index, test_text: testText, rating: newRating }),
+            body: JSON.stringify({
+              layer,
+              category,
+              test_index:           parseInt(idx),
+              test_text:            testText,
+              maps_to_ac:           mapsToAc || [],
+              status:               rv.status || 'pending',
+              automation_candidate: rv.automation_candidate || false,
+              automation_hint:      autoHint || '',
+              clarification_note:   rv.clarification_note || '',
+            }),
           });
+        } catch(e) {}
+      },
+
+      async bulkApprove() {
+        try {
+          const r    = await fetch(`/tickets/${reportId}/review/bulk`, { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' });
+          const data = await r.json();
+          if (data.success) {
+            const r2    = await fetch(`/tickets/${reportId}/review`);
+            const data2 = await r2.json();
+            const fresh = {};
+            (data2.reviews || []).forEach(rv => {
+              fresh[`${rv.layer}:${rv.category}:${rv.test_index}`] = rv;
+            });
+            this.reviews = fresh;
+          }
+        } catch(e) {}
+      },
+
+      async setFolder(folderId, folderName) {
+        if (!folderId) return;
+        try {
+          const r = await fetch(`/qmetry/folder/${reportId}`, {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({folder_id: folderId, folder_name: folderName}),
+          });
+          const d = await r.json();
+          if (d.success) {
+            this.qmetryFolder = {id: folderId, name: folderName};
+          }
+        } catch(e) {}
+      },
+
+      async pushToQMetry() {
+        this.pushing = true;
+        this.pushMsg = '';
+        try {
+          const r    = await fetch(`/qmetry/push/${reportId}`, { method: 'POST' });
+          const data = await r.json();
+          this.pushOk  = data.success;
+          this.pushMsg = data.message || (data.success ? 'Pushed to QMetry.' : data.error);
+          if (data.success && data.pushed > 0) {
+            // Update folder info from push response
+            if (data.folder_id)   this.qmetryFolder.id   = data.folder_id;
+            if (data.folder_name) this.qmetryFolder.name = data.folder_name;
+            // Reload reviews to show QMetry keys
+            const r2    = await fetch(`/tickets/${reportId}/review`);
+            const data2 = await r2.json();
+            (data2.reviews || []).forEach(rv => {
+              const k = `${rv.layer}:${rv.category}:${rv.test_index}`;
+              this.reviews[k] = { ...(this.reviews[k] || {}), ...rv };
+            });
+          }
+        } catch(e) {
+          this.pushOk  = false;
+          this.pushMsg = `Network error: ${e.message}`;
+        } finally {
+          this.pushing = false;
         }
-      } catch (err) {
-        // Revert optimistic update on network error
-        if (current) feedbackState[key] = current;
-        else delete feedbackState[key];
-        applyAllFeedback();
-      }
-    });
-  });
+      },
+    };
+  }
 
   // ── Push confirmation ───────────────────────────────────────────────────
   const pushConfirm  = document.getElementById('push-confirm');

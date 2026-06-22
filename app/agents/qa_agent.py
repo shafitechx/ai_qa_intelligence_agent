@@ -89,8 +89,24 @@ class QAIntelligenceAgent:
         )
         log.info("qa_agent.rag.retrieved", ticket=ticket_id, chunks=len(rag_context))
 
-        # Step 3 — Build unified AI context
-        ai_context = await _get_context_builder().build(ticket_data, rag_context)
+        # Step 3 — Build unified AI context (larger budgets for big-window providers)
+        from app.qa_engine.llm_providers import get_active_provider
+        _provider = await get_active_provider()
+        _large_ctx = bool(_provider and _provider.provider_type == "anthropic")
+        ai_context = await _get_context_builder().build(ticket_data, rag_context, large_context=_large_ctx)
+
+        # Step 3.1 — Parse AC and Unleash flags from ticket description
+        from app.integrations.jira.ac_parser import parse_ticket_description
+        parsed = parse_ticket_description(ticket_data.get("description", ""))
+        ai_context["parsed_acceptance_criteria"] = parsed["acceptance_criteria"]
+        ai_context["unleash_flags"] = parsed["unleash_flags"]
+        if parsed["acceptance_criteria"] or parsed["unleash_flags"]:
+            log.info(
+                "qa_agent.ac_parser",
+                ticket=ticket_id,
+                acs=len(parsed["acceptance_criteria"]),
+                flags=parsed["unleash_flags"],
+            )
 
         # Step 3.5 — Inject feedback learnings from past ratings
         from app.qa_engine.feedback_learner import get_feedback_examples
@@ -118,7 +134,7 @@ class QAIntelligenceAgent:
         )
 
         # Step 5 — Persist report to database
-        await self._save_to_db(ticket_id, result, ticket_data, duration, usage)
+        await self._save_to_db(ticket_id, result, ticket_data, duration, usage, ai_context)
 
         # Step 6 — Optionally post back to Jira
         if post_to_jira:
@@ -142,7 +158,8 @@ class QAIntelligenceAgent:
         return result
 
     async def _save_to_db(
-        self, ticket_id: str, result: dict, ticket_data: dict, duration: float, usage: dict
+        self, ticket_id: str, result: dict, ticket_data: dict,
+        duration: float, usage: dict, ai_context: dict | None = None,
     ) -> None:
         try:
             from app.db.session import AsyncSessionLocal
@@ -154,8 +171,11 @@ class QAIntelligenceAgent:
                 report = QAReport(
                     ticket_id=ticket_id,
                     parent_ticket_id=parent["id"] if parent else None,
+                    ticket_title=ticket_data.get("title", ""),
                     report_md=format_qa_markdown(ticket_id, ticket_data, result),
                     report_json=result,
+                    acceptance_criteria_parsed=(ai_context or {}).get("parsed_acceptance_criteria"),
+                    unleash_flags=(ai_context or {}).get("unleash_flags") or [],
                     provider=usage.get("provider", ""),
                     duration_seconds=duration,
                     input_tokens=usage.get("input_tokens"),
@@ -164,6 +184,7 @@ class QAIntelligenceAgent:
                 )
                 db.add(report)
                 await db.commit()
+            result["_db_saved"] = True
             log.info(
                 "qa_agent.report.saved",
                 ticket=ticket_id,
@@ -172,7 +193,11 @@ class QAIntelligenceAgent:
                 cost_usd=usage.get("cost_usd"),
             )
         except Exception as exc:
-            log.warning("qa_agent.report.db_save_failed", ticket=ticket_id, error=str(exc))
+            # Do NOT swallow silently — the report exists but was never persisted.
+            # Surface it on the result so the UI can warn the user.
+            result["_db_saved"] = False
+            result["_db_error"] = str(exc)
+            log.error("qa_agent.report.db_save_failed", ticket=ticket_id, error=str(exc))
 
     async def _mark_pushed(self, ticket_id: str, comment_id: str, posted_to: str) -> None:
         try:

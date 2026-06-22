@@ -11,8 +11,10 @@ from app.web.templates_config import render
 log = structlog.get_logger()
 router = APIRouter()
 
-_VALID_LAYERS = {"frontend", "backend"}
-_VALID_CATEGORIES = {"positive", "negative", "edge_cases"}
+_VALID_LAYERS      = {"frontend", "backend"}
+_VALID_CATEGORIES  = {"positive", "negative", "edge_cases"}
+_VALID_STATUSES    = {"pending", "approved", "needs_clarification", "rejected"}
+_VALID_HINTS       = {"api", "ui", "db", "manual"}
 
 
 @router.get("", response_class=HTMLResponse)
@@ -177,114 +179,181 @@ async def push_report_to_jira(request: Request, report_id: str) -> JSONResponse:
     return JSONResponse({"success": True, "posted_to": target, "comment_id": comment_id})
 
 
-@router.get("/{report_id}/feedback")
-async def get_feedback(report_id: str) -> JSONResponse:
-    """Return all thumbs ratings for a report."""
+@router.get("/{report_id}/review")
+async def get_review(report_id: str) -> JSONResponse:
+    """Return all review decisions for a report."""
     try:
         from sqlalchemy import select
         from app.db.session import AsyncSessionLocal
-        from app.db.models import QATestFeedback
+        from app.db.models import QATestReview
 
         async with AsyncSessionLocal() as db:
             r = await db.execute(
-                select(QATestFeedback).where(QATestFeedback.report_id == report_id)
+                select(QATestReview).where(QATestReview.report_id == report_id)
             )
             rows = r.scalars().all()
             return JSONResponse({
-                "feedback": [
+                "reviews": [
                     {
-                        "layer":      row.layer,
-                        "category":   row.category,
-                        "test_index": row.test_index,
-                        "rating":     row.rating,
+                        "layer":               row.layer,
+                        "category":            row.category,
+                        "test_index":          row.test_index,
+                        "status":              row.status,
+                        "automation_candidate": row.automation_candidate,
+                        "automation_hint":     row.automation_hint,
+                        "clarification_note":  row.clarification_note,
+                        "maps_to_ac":          row.maps_to_ac or [],
+                        "qmetry_test_id":      row.qmetry_test_id,
+                        "qmetry_pushed_at":    row.qmetry_pushed_at.isoformat() if row.qmetry_pushed_at else None,
                     }
                     for row in rows
                 ]
             })
     except Exception as exc:
-        log.warning("tickets.feedback.get_error", report_id=report_id, error=str(exc))
-        return JSONResponse({"feedback": []})
+        log.warning("tickets.review.get_error", report_id=report_id, error=str(exc))
+        return JSONResponse({"reviews": []})
 
 
-@router.post("/{report_id}/feedback")
-async def save_feedback(request: Request, report_id: str) -> JSONResponse:
-    """Upsert a thumbs rating for a single test case."""
-    body = await request.json()
+@router.post("/{report_id}/review")
+async def save_review(request: Request, report_id: str) -> JSONResponse:
+    """Upsert a review decision for a single test case."""
+    from app.web.auth import get_session_user
+    body       = await request.json()
     layer      = (body.get("layer") or "").strip()
     category   = (body.get("category") or "").strip()
     test_index = body.get("test_index")
     test_text  = (body.get("test_text") or "").strip()
-    rating     = (body.get("rating") or "").strip()
+    status     = (body.get("status") or "pending").strip()
+    auto_cand  = bool(body.get("automation_candidate", False))
+    auto_hint  = (body.get("automation_hint") or "").strip()
+    note       = (body.get("clarification_note") or "").strip()
+    maps_to_ac = body.get("maps_to_ac") or []
 
     if (
         layer not in _VALID_LAYERS
         or category not in _VALID_CATEGORIES
         or test_index is None
         or not isinstance(test_index, int)
-        or rating not in ("up", "down")
+        or status not in _VALID_STATUSES
     ):
         return JSONResponse({"success": False, "error": "Invalid payload"}, status_code=400)
+
+    if auto_hint and auto_hint not in _VALID_HINTS:
+        auto_hint = ""
+
+    token       = request.cookies.get("qa_session", "")
+    reviewer    = get_session_user(token) or "admin"
 
     try:
         from sqlalchemy import select
         from app.db.session import AsyncSessionLocal
-        from app.db.models import QATestFeedback
+        from app.db.models import QATestReview
+        from datetime import datetime
 
         async with AsyncSessionLocal() as db:
             r = await db.execute(
-                select(QATestFeedback).where(
-                    QATestFeedback.report_id == report_id,
-                    QATestFeedback.layer == layer,
-                    QATestFeedback.category == category,
-                    QATestFeedback.test_index == test_index,
+                select(QATestReview).where(
+                    QATestReview.report_id == report_id,
+                    QATestReview.layer     == layer,
+                    QATestReview.category  == category,
+                    QATestReview.test_index == test_index,
                 )
             )
             existing = r.scalar_one_or_none()
             if existing:
-                existing.rating    = rating
-                existing.test_text = test_text
+                existing.status               = status
+                existing.test_text            = test_text or existing.test_text
+                existing.automation_candidate = auto_cand
+                existing.automation_hint      = auto_hint
+                existing.clarification_note   = note or None
+                existing.maps_to_ac           = maps_to_ac or existing.maps_to_ac
+                existing.reviewed_by          = reviewer
+                existing.reviewed_at          = datetime.utcnow()
             else:
-                db.add(QATestFeedback(
-                    report_id  = report_id,
-                    layer      = layer,
-                    category   = category,
-                    test_index = test_index,
-                    test_text  = test_text,
-                    rating     = rating,
+                db.add(QATestReview(
+                    report_id             = report_id,
+                    layer                 = layer,
+                    category              = category,
+                    test_index            = test_index,
+                    test_text             = test_text,
+                    maps_to_ac            = maps_to_ac,
+                    status                = status,
+                    automation_candidate  = auto_cand,
+                    automation_hint       = auto_hint,
+                    clarification_note    = note or None,
+                    reviewed_by           = reviewer,
+                    reviewed_at           = datetime.utcnow(),
                 ))
             await db.commit()
         return JSONResponse({"success": True})
     except Exception as exc:
-        log.warning("tickets.feedback.save_error", report_id=report_id, error=str(exc))
+        log.warning("tickets.review.save_error", report_id=report_id, error=str(exc))
         return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
 
 
-@router.delete("/{report_id}/feedback")
-async def delete_feedback(
-    report_id: str,
-    layer: str,
-    category: str,
-    test_index: int,
-) -> JSONResponse:
-    """Remove a thumbs rating (toggle-off)."""
+@router.post("/{report_id}/review/bulk")
+async def bulk_approve(request: Request, report_id: str) -> JSONResponse:
+    """Approve all pending test cases in a report at once."""
+    from app.web.auth import get_session_user
+    token    = request.cookies.get("qa_session", "")
+    reviewer = get_session_user(token) or "admin"
+
     try:
-        from sqlalchemy import delete as sa_delete
+        from sqlalchemy import select, update
         from app.db.session import AsyncSessionLocal
-        from app.db.models import QATestFeedback
+        from app.db.models import QATestReview, QAReport
+        from app.qa_engine.formatter import _test_text as extract_text
+        from datetime import datetime
 
         async with AsyncSessionLocal() as db:
-            await db.execute(
-                sa_delete(QATestFeedback).where(
-                    QATestFeedback.report_id == report_id,
-                    QATestFeedback.layer == layer,
-                    QATestFeedback.category == category,
-                    QATestFeedback.test_index == test_index,
-                )
-            )
+            # Load the report to get all test cases
+            r = await db.execute(select(QAReport).where(QAReport.id == report_id))
+            report = r.scalar_one_or_none()
+            if not report or not report.report_json:
+                return JSONResponse({"success": False, "error": "Report not found"}, status_code=404)
+
+            rj  = report.report_json
+            now = datetime.utcnow()
+            added = 0
+
+            for layer_key in ("frontend", "backend"):
+                layer = rj.get(layer_key) or {}
+                for cat_key in ("positive", "negative", "edge_cases"):
+                    tests = layer.get(cat_key) or []
+                    for idx, test in enumerate(tests):
+                        # Skip if already reviewed
+                        chk = await db.execute(
+                            select(QATestReview).where(
+                                QATestReview.report_id  == report_id,
+                                QATestReview.layer      == layer_key,
+                                QATestReview.category   == cat_key,
+                                QATestReview.test_index == idx,
+                            )
+                        )
+                        if chk.scalar_one_or_none():
+                            continue
+                        t_text   = extract_text(test)
+                        ac_list  = test.get("maps_to_ac", []) if isinstance(test, dict) else []
+                        hint     = test.get("automation_hint", "") if isinstance(test, dict) else ""
+                        db.add(QATestReview(
+                            report_id            = report_id,
+                            layer                = layer_key,
+                            category             = cat_key,
+                            test_index           = idx,
+                            test_text            = t_text,
+                            maps_to_ac           = ac_list,
+                            status               = "approved",
+                            automation_candidate = hint in ("api", "ui", "db"),
+                            automation_hint      = hint,
+                            reviewed_by          = reviewer,
+                            reviewed_at          = now,
+                        ))
+                        added += 1
+
             await db.commit()
-        return JSONResponse({"success": True})
+        return JSONResponse({"success": True, "approved": added})
     except Exception as exc:
-        log.warning("tickets.feedback.delete_error", report_id=report_id, error=str(exc))
+        log.warning("tickets.review.bulk_error", report_id=report_id, error=str(exc))
         return JSONResponse({"success": False, "error": str(exc)}, status_code=500)
 
 
@@ -303,8 +372,13 @@ def _report_to_dict(row, include_md: bool = False) -> dict:
         "cost_usd":         row.cost_usd,
     }
     if include_md:
-        d["report_md"] = row.report_md or ""
-        d["report_json"] = row.report_json or {}
+        d["report_md"]                  = row.report_md or ""
+        d["report_json"]                = row.report_json or {}
+        d["acceptance_criteria_parsed"] = row.acceptance_criteria_parsed or []
+        d["unleash_flags"]              = row.unleash_flags or []
+    d["ticket_title"]       = row.ticket_title or ""
+    d["qmetry_folder_id"]   = row.qmetry_folder_id
+    d["qmetry_folder_name"] = row.qmetry_folder_name or ""
     return d
 
 

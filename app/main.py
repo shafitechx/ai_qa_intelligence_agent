@@ -92,7 +92,7 @@ app.include_router(api_router)
 
 from app.web.routes import auth, dashboard, tickets
 from app.web.routes import settings as settings_routes
-from app.web.routes import rag, jira_config
+from app.web.routes import rag, jira_config, qmetry as qmetry_routes
 
 app.include_router(auth.router)
 app.include_router(dashboard.router)
@@ -100,6 +100,7 @@ app.include_router(tickets.router, prefix="/tickets")
 app.include_router(settings_routes.router, prefix="/settings")
 app.include_router(rag.router, prefix="/rag")
 app.include_router(jira_config.router, prefix="/jira")
+app.include_router(qmetry_routes.router, prefix="/qmetry")
 
 
 # ── Startup ───────────────────────────────────────────────────────────────────
@@ -114,9 +115,6 @@ async def startup() -> None:
     if settings.secret_key == "change-me-in-production":
         log.warning("security.weak_secret_key",
                     msg="SECRET_KEY is using the default value — set a random key in .env")
-    if not settings.jira_webhook_secret:
-        log.warning("security.no_webhook_secret",
-                    msg="JIRA_WEBHOOK_SECRET is not set — webhook endpoint accepts unsigned requests")
     if not settings.anthropic_api_key:
         log.warning("security.no_llm_key",
                     msg="ANTHROPIC_API_KEY is not set — QA analysis will fail")
@@ -128,6 +126,21 @@ async def startup() -> None:
         log.info("startup.db", status="ok")
     except Exception as exc:
         log.error("startup.db", status="failed", error=str(exc))
+
+    # Tier-2 credentials: seed from .env (once) then overlay onto `settings`.
+    # Runs after init_db so the table exists, and before Qdrant/Redis probes
+    # so they read the hydrated values.
+    try:
+        from app.qa_engine.credentials import hydrate_settings
+        applied = await hydrate_settings()
+        log.info("startup.credentials", status="ok", applied=applied)
+    except Exception as exc:
+        log.warning("startup.credentials", status="failed", error=str(exc))
+
+    # Webhook-secret warning runs after hydration — it may live in the DB now.
+    if not settings.jira_webhook_secret:
+        log.warning("security.no_webhook_secret",
+                    msg="JIRA_WEBHOOK_SECRET is not set — webhook endpoint accepts unsigned requests")
 
     # Qdrant
     try:

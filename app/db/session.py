@@ -24,6 +24,11 @@ async def init_db() -> None:
                 "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS input_tokens INTEGER",
                 "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS output_tokens INTEGER",
                 "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS cost_usd DOUBLE PRECISION",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS acceptance_criteria_parsed JSON",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS unleash_flags JSON",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS ticket_title VARCHAR(500)",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS qmetry_folder_id INTEGER",
+                "ALTER TABLE qa_reports ADD COLUMN IF NOT EXISTS qmetry_folder_name VARCHAR(400)",
             ]:
                 await conn.execute(__import__("sqlalchemy").text(stmt))
         log.info("db.initialized")

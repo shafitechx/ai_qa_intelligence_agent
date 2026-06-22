@@ -1,11 +1,14 @@
 """
 QA Intelligence Engine: sends structured context to an LLM and parses the response.
 
-Provider: Anthropic Claude (ANTHROPIC_API_KEY required).
+Provider is chosen from the DB-backed registry (app/qa_engine/llm_providers.py).
+Exactly one provider is active; the engine reads it fresh on every call so
+switching providers is live (no restart). Two code paths cover everything:
+  - provider_type 'anthropic' → Anthropic native SDK
+  - provider_type 'openai'    → OpenAI-compatible SDK (OpenAI, Groq, Together, …)
 
 Jira ticket guard: LLM calls are blocked unless context["ticket_id"] matches
-a real Jira key pattern (e.g. BT-9367, NLTS-201). Never call the LLM for demo
-or test runs — every token must be backed by a real ticket.
+a real Jira key pattern (e.g. BT-9367, NLTS-201).
 
 Returns: (result_dict, usage_dict) — caller must unpack both.
 usage_dict keys: input_tokens, output_tokens, cost_usd, provider, model
@@ -14,21 +17,19 @@ import json
 import re
 import structlog
 
-from app.config import settings
 from app.qa_engine.prompts import build_system_prompt, build_user_prompt
 
 log = structlog.get_logger()
 
 _JIRA_TICKET_RE = re.compile(r"^[A-Z][A-Z0-9]+-\d+$")
 
-# Pricing per million tokens (USD) — Anthropic published rates
-_ANTHROPIC_PRICING: dict[str, dict[str, float]] = {
-    "claude-sonnet-4-6":           {"input": 3.00,  "output": 15.00},
-    "claude-sonnet-4-5":           {"input": 3.00,  "output": 15.00},
-    "claude-opus-4-7":             {"input": 15.00, "output": 75.00},
-    "claude-haiku-4-5-20251001":   {"input": 0.80,  "output": 4.00},
-}
-_ANTHROPIC_DEFAULT_PRICING = {"input": 3.00, "output": 15.00}
+
+def _calc_cost(input_tokens: int, output_tokens: int, in_price: float, out_price: float) -> float:
+    return round(
+        (input_tokens / 1_000_000 * (in_price or 0.0))
+        + (output_tokens / 1_000_000 * (out_price or 0.0)),
+        6,
+    )
 
 _EMPTY_RESULT: dict = {
     "feature_analysis": {
@@ -56,14 +57,14 @@ _EMPTY_RESULT: dict = {
         "justification": "",
     },
     "frontend": {
-        "positive": [],
-        "negative": [],
-        "edge_cases": [],
+        "positive":    [],  # each item: {"text": "...", "maps_to_ac": [], "automation_hint": "ui"}
+        "negative":    [],
+        "edge_cases":  [],
     },
     "backend": {
-        "positive": [],
-        "negative": [],
-        "edge_cases": [],
+        "positive":    [],  # each item: {"text": "...", "maps_to_ac": [], "automation_hint": "api"}
+        "negative":    [],
+        "edge_cases":  [],
     },
     "regression_impact": [],
     "risk_areas": [],
@@ -93,23 +94,6 @@ _ZERO_USAGE: dict = {
 }
 
 
-def _active_provider() -> str:
-    if not settings.anthropic_api_key:
-        raise RuntimeError(
-            "ANTHROPIC_API_KEY is not set. Add it to .env to enable QA analysis."
-        )
-    return "anthropic"
-
-
-def _calc_anthropic_cost(model: str, input_tokens: int, output_tokens: int) -> float:
-    pricing = _ANTHROPIC_PRICING.get(model, _ANTHROPIC_DEFAULT_PRICING)
-    return round(
-        (input_tokens / 1_000_000 * pricing["input"])
-        + (output_tokens / 1_000_000 * pricing["output"]),
-        6,
-    )
-
-
 class QAIntelligenceEngine:
     async def generate(self, context: dict) -> tuple[dict, dict]:
         """
@@ -132,41 +116,79 @@ class QAIntelligenceEngine:
                 "LLM calls are only permitted for real Jira tickets."
             )
 
-        _active_provider()  # raises if key not configured
+        from app.qa_engine.llm_providers import get_active_provider
+        provider = await get_active_provider()
+        if provider is None:
+            raise RuntimeError(
+                "No active LLM provider. Add one and click 'Use' in Settings → LLM Providers."
+            )
+        if not provider.api_key or not provider.model:
+            raise RuntimeError(
+                f"Provider '{provider.name}' is missing an API key or model. Configure it in Settings."
+            )
+
         system_prompt = build_system_prompt()
         user_prompt = build_user_prompt(context)
 
-        log.info("qa_engine.generate.start", ticket=ticket_id, provider="anthropic")
+        log.info("qa_engine.generate.start", ticket=ticket_id,
+                 provider=provider.name, type=provider.provider_type, model=provider.model)
 
-        raw, usage = await self._call_anthropic(system_prompt, user_prompt)
+        if provider.provider_type == "anthropic":
+            raw, usage = await self._call_anthropic(provider, system_prompt, user_prompt)
+        else:
+            raw, usage = await self._call_openai_compatible(provider, system_prompt, user_prompt)
 
         log.info(
             "qa_engine.generate.done",
             ticket=ticket_id,
-            provider=provider,
+            provider=provider.name,
             input_tokens=usage["input_tokens"],
             output_tokens=usage["output_tokens"],
             cost_usd=usage["cost_usd"],
         )
         return self._parse_response(raw), usage
 
-    async def _call_anthropic(self, system_prompt: str, user_prompt: str) -> tuple[str, dict]:
+    async def _call_openai_compatible(self, provider, system_prompt: str, user_prompt: str) -> tuple[str, dict]:
+        """OpenAI, Groq, Together, OpenRouter, Ollama, … — anything OpenAI-compatible."""
+        from openai import AsyncOpenAI
+        client = AsyncOpenAI(api_key=provider.api_key, base_url=provider.base_url or None)
+        response = await client.chat.completions.create(
+            model=provider.model,
+            max_tokens=8192,
+            temperature=0.2,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user",   "content": user_prompt},
+            ],
+        )
+        usage = response.usage
+        in_tok  = usage.prompt_tokens if usage else 0
+        out_tok = usage.completion_tokens if usage else 0
+        return response.choices[0].message.content, {
+            "input_tokens":  in_tok,
+            "output_tokens": out_tok,
+            "cost_usd":      _calc_cost(in_tok, out_tok, provider.input_price, provider.output_price),
+            "provider":      provider.name,
+            "model":         provider.model,
+        }
+
+    async def _call_anthropic(self, provider, system_prompt: str, user_prompt: str) -> tuple[str, dict]:
         import anthropic
-        client = anthropic.AsyncAnthropic(api_key=settings.anthropic_api_key)
+        client = anthropic.AsyncAnthropic(api_key=provider.api_key)
         message = await client.messages.create(
-            model=settings.claude_model,
+            model=provider.model,
             max_tokens=16000,
             system=system_prompt,
             messages=[{"role": "user", "content": user_prompt}],
         )
-        input_tok  = message.usage.input_tokens
-        output_tok = message.usage.output_tokens
+        in_tok  = message.usage.input_tokens
+        out_tok = message.usage.output_tokens
         return message.content[0].text, {
-            "input_tokens":  input_tok,
-            "output_tokens": output_tok,
-            "cost_usd":      _calc_anthropic_cost(settings.claude_model, input_tok, output_tok),
-            "provider":      "anthropic",
-            "model":         settings.claude_model,
+            "input_tokens":  in_tok,
+            "output_tokens": out_tok,
+            "cost_usd":      _calc_cost(in_tok, out_tok, provider.input_price, provider.output_price),
+            "provider":      provider.name,
+            "model":         provider.model,
         }
 
     def _parse_response(self, raw: str) -> dict:

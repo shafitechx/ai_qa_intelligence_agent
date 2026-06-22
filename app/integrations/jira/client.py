@@ -8,7 +8,6 @@ import structlog
 from atlassian import Jira
 
 from app.config import settings
-from app.qa_engine.formatter import format_qa_comment
 
 log = structlog.get_logger()
 
@@ -61,13 +60,6 @@ class JiraClient:
             "epic": epic,
             "retrieval_query": self._build_retrieval_query(fields),
         }
-
-    async def post_qa_comment(self, ticket_id: str, qa_result: dict) -> None:
-        comment_body = format_qa_comment(qa_result)
-        await asyncio.to_thread(
-            self._client.issue_add_comment, ticket_id, comment_body
-        )
-        log.info("jira.comment.posted", ticket=ticket_id)
 
     async def get_projects(self) -> list[dict]:
         projects = await asyncio.to_thread(self._client.projects)

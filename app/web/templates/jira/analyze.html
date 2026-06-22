@@ -29,13 +29,14 @@
         </p>
       </div>
 
-      <div class="flex items-center gap-3 mb-6 p-3 rounded-lg bg-slate-50 border border-slate-200">
-        <input type="checkbox" name="post_to_jira" id="post_to_jira" value="on" checked
-          class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-        <div>
-          <label for="post_to_jira" class="text-sm font-medium text-slate-700">Post report to Jira</label>
-          <p class="text-xs text-slate-400">Always posts to the User Story level — never to sub-tasks or Epics</p>
-        </div>
+      <div class="flex items-start gap-3 mb-6 p-3 rounded-lg bg-slate-50 border border-slate-200">
+        <svg class="h-4 w-4 text-slate-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z"/>
+        </svg>
+        <p class="text-xs text-slate-500">
+          Analysis only generates and saves the report. Review the test cases on the report page,
+          then push approved tests to QMetry. Nothing is posted to Jira automatically.
+        </p>
       </div>
 
       <button type="submit" :disabled="loading"
@@ -62,6 +63,14 @@
   <div class="bg-red-50 border border-red-200 rounded-xl p-5 mb-6">
     <p class="text-sm font-semibold text-red-800 mb-1">Analysis failed</p>
     <p class="text-sm text-red-700 font-mono">{{ error }}</p>
+  </div>
+  {% endif %}
+
+  <!-- DB save warning -->
+  {% if db_warning %}
+  <div class="bg-amber-50 border border-amber-300 rounded-xl p-5 mb-6">
+    <p class="text-sm font-semibold text-amber-800 mb-1">⚠ Report not saved</p>
+    <p class="text-sm text-amber-700">{{ db_warning }}</p>
   </div>
   {% endif %}
 
@@ -117,11 +126,13 @@
       {% endif %}
     </div>
 
+    {% if result._db_saved is not sameas false %}
     <div class="px-6 pb-5">
       <a href="/tickets" class="text-sm font-medium text-indigo-600 hover:text-indigo-800">
         View all reports →
       </a>
     </div>
+    {% endif %}
   </div>
   {% endif %}
 
@@ -133,7 +144,7 @@
       <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">1.</span> Fetches the ticket + parent context from Jira</li>
       <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">2.</span> Searches GitHub code + Confluence docs via RAG (local Qdrant)</li>
       <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">3.</span> Sends unified context to the LLM in one call</li>
-      <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">4.</span> Saves report to database and optionally posts to Jira</li>
+      <li class="flex gap-2"><span class="text-indigo-500 font-semibold shrink-0">4.</span> Saves the report for review — you approve tests and push to QMetry from the report page</li>
     </ol>
   </div>
   {% endif %}

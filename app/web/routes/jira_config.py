@@ -56,9 +56,18 @@ async def run_analysis(
             "last_ticket": ticket_id,
         })
 
+    # Warn if the report was generated but failed to persist to the database.
+    db_warning = None
+    if result is not None and result.get("_db_saved") is False:
+        db_warning = (
+            "Report generated but NOT saved to the database — it will not appear "
+            f"in QA Reports. Error: {result.get('_db_error', 'unknown')}"
+        )
+
     return await render(request, "jira/analyze.html", {
         "result": result,
         "last_ticket": ticket_id,
+        "db_warning": db_warning,
     })
 
 

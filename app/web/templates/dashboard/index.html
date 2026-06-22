@@ -39,7 +39,7 @@
 <div class="grid grid-cols-2 gap-4 mb-6">
   <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
     <div class="flex items-center justify-between mb-3">
-      <p class="text-sm font-medium text-slate-500">Anthropic Cost (all time)</p>
+      <p class="text-sm font-medium text-slate-500">LLM Cost (all time)</p>
       <div class="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50">
         <svg class="h-4 w-4 text-rose-600" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
           <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v12m-3-2.818l.879.659c1.171.879 3.07.879 4.242 0 1.172-.879 1.172-2.303 0-3.182C13.536 12.219 12.768 12 12 12c-.725 0-1.45-.22-2.003-.659-1.106-.879-1.106-2.303 0-3.182s2.9-.879 4.006 0l.415.33M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
@@ -47,7 +47,18 @@
       </div>
     </div>
     <p class="text-3xl font-bold text-slate-900">${{ "%.4f"|format(stats.total_cost_usd) }}</p>
-    <p class="text-xs text-slate-400 mt-1">claude-sonnet-4-6 · $3/MTok input · $15/MTok output</p>
+    <p class="text-xs text-slate-400 mt-1">
+      {% if stats.active_provider %}
+        Active: <span class="font-medium text-slate-500">{{ stats.active_provider }}</span>
+        {% if stats.active_input_price or stats.active_output_price %}
+          · ${{ "%g"|format(stats.active_input_price) }}/MTok in · ${{ "%g"|format(stats.active_output_price) }}/MTok out
+        {% else %}
+          · free / unpriced
+        {% endif %}
+      {% else %}
+        No active provider — set one in Settings → LLM Providers
+      {% endif %}
+    </p>
   </div>
   <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
     <div class="flex items-center justify-between mb-3">
@@ -79,18 +90,11 @@
     <h2 class="font-semibold text-slate-900 mb-1">Quick Analysis</h2>
     <p class="text-sm text-slate-500 mb-4">Generate QA coverage for any Jira ticket</p>
     <form method="post" action="/jira/analyze" x-data="{loading:false}" @submit="loading=true">
-      <div class="mb-3">
+      <div class="mb-4">
         <input name="ticket_id" type="text" placeholder="BT-9367" required
           class="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm text-slate-900 placeholder-slate-400
                  focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none transition">
-      </div>
-      <div class="flex items-center gap-2 mb-4">
-        <input type="checkbox" name="post_to_jira" id="push_jira" value="on" checked
-          class="h-4 w-4 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500">
-        <label for="push_jira" class="text-sm text-slate-600">
-          Push to Jira
-          <span class="text-slate-400">(always posts to User Story level)</span>
-        </label>
+        <p class="mt-1.5 text-xs text-slate-400">Generates coverage for review — review &amp; push to QMetry from the report page.</p>
       </div>
       <button type="submit" :disabled="loading"
         class="w-full rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 px-4 py-2.5 text-sm font-semibold text-white transition-colors">

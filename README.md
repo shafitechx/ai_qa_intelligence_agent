@@ -193,7 +193,7 @@ All routes under `/`, `/tickets`, `/rag`, `/settings`, `/jira` require an active
 - **Cookie settings** — `httponly=True`, `samesite="lax"`, `max_age=86400 * 7` (7 days)
 - **Webhook HMAC** — if `JIRA_WEBHOOK_SECRET` is set, incoming webhooks are validated against the `x-hub-signature` header using HMAC-SHA256
 - **Jira ticket guard** — the LLM is never called unless the ticket ID matches `^[A-Z][A-Z0-9]+-\d+$`; this prevents accidental LLM calls for invalid inputs
-- **Env credentials** — all secrets (API keys, tokens, passwords) are stored in `.env` and never committed to source control
+- **Encrypted credentials** — service credentials (Jira/Confluence/GitHub + LLM keys) are stored Fernet-encrypted in the DB, keyed by `CREDENTIAL_ENC_KEY` in `.env`; only bootstrap/infra secrets remain in `.env`, which is never committed to source control
 
 ### Service Responsibilities
 
@@ -807,10 +807,13 @@ curl http://localhost:8083/health
 | `CONFLUENCE_API_TOKEN` | No | — | Falls back to `JIRA_API_TOKEN` if not set |
 | `GITHUB_PAT` | No | — | GitHub PAT with `repo:read` scope |
 | `ADMIN_PASSWORD` | **Yes** | `admin` | Dashboard login password |
+| `CREDENTIAL_ENC_KEY` | Recommended | — | Encrypts DB-stored credentials at rest. Set once, never change. Falls back to `SECRET_KEY` if empty. |
 | `APP_PORT` | No | `8083` | App server port |
 | `LOG_LEVEL` | No | `INFO` | Logging level |
 
 > `POSTGRES_URL`, `REDIS_URL`, `QDRANT_URL`, `QDRANT_PATH` are set automatically by `docker-compose.yml`. Do not override them in `.env`.
+
+> **Credential storage:** `JIRA_*`, `CONFLUENCE_*`, `GITHUB_PAT`, and LLM provider keys are **seed values** — on first run they are copied into the database (Fernet-encrypted) and thereafter managed in **Settings → Connections & Credentials** (live, no restart). After the first boot you can remove them from `.env` with `python scripts/migrate_credentials_to_db.py --apply`. Infra config (`POSTGRES_URL`, `REDIS_URL`, `QDRANT_*`) stays in `.env`/compose only.
 
 ### Webhook Automation Setup
 
@@ -831,6 +834,39 @@ curl http://localhost:8083/health
 - **Dashboard** — shows total reports, reports today, webhook event count, total token usage, and cumulative cost
 - **`docker logs qa_app -f`** — structured JSON logs from structlog; all pipeline steps are logged with timing and token counts
 - **Qdrant Dashboard** — `http://localhost:6333/dashboard` — inspect collections and vector counts directly
+
+### Backup & Restore — move the whole app to another machine
+
+Transfer the entire application — code, database, RAG vectors, `.env`, and the active
+system prompt — to a teammate's laptop as a single file. Full guide: [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md).
+
+**Create a backup** (your machine, stack running, in WSL / Git Bash / Linux / macOS):
+
+```bash
+bash backup.sh
+```
+
+Produces `qa_backup_<timestamp>.tar.gz` containing the code, `.env`, `config/` (active prompt),
+a full PostgreSQL dump, and the Qdrant vector store. Send that one file.
+
+> ⚠️ The archive includes your `.env` (all API keys/tokens). Only share it with someone you trust.
+
+**Restore** (teammate's machine — Docker Desktop required):
+
+```bash
+# 1. extract the .tar.gz   2. open the folder in a terminal   3. run:
+bash start.sh
+```
+
+`start.sh` brings up Docker, restores the database + vectors **only on first run** (it never
+overwrites existing data), builds the app, and prints `http://localhost:8083`.
+
+| What transfers | What is rebuilt on the new machine |
+|----------------|------------------------------------|
+| Code, `.env`, active prompt, PostgreSQL data (reports, reviews, prompt versions) | `repos/` (GitHub clones — re-cloned on indexing) |
+| Qdrant vectors (if indexed) | empty RAG → re-index from **Knowledge Base** if needed |
+
+> Both machines must use the same pinned Docker images (`postgres:16`, `qdrant/qdrant:latest`, `redis:7`) — already set in `docker-compose.yml`.
 
 ---
 
@@ -910,17 +946,21 @@ The API only allows `GET`, `POST`, and `DELETE` methods with `Content-Type` and 
 
 ### Secrets and Credentials
 
-All credentials are stored in `.env` and never committed to source control (`.env` is in `.gitignore`). The Settings UI masks secrets — showing only the first and last 4 characters — to prevent accidental screen exposure.
+Service credentials (Jira/Confluence/GitHub + LLM provider keys) are stored in the database **encrypted at rest** (Fernet/AES via `app/security/crypto.py`), keyed by `CREDENTIAL_ENC_KEY` (falling back to `SECRET_KEY`). They are seeded once from `.env`, then managed in **Settings → Connections & Credentials**. Bootstrap/infra config (`POSTGRES_URL`, `REDIS_URL`, `QDRANT_*`, `SECRET_KEY`, `CREDENTIAL_ENC_KEY`, `ADMIN_PASSWORD`) stays in `.env` — it must exist before the DB does. The Settings UI masks secrets — showing only the first and last 4 characters — to prevent accidental screen exposure.
 
-**In Docker**: the `docker-compose.yml` `environment:` block overrides `.env` for internal service URLs only. All API keys and tokens still come from `.env` via `env_file:`.
+> **Do not change `CREDENTIAL_ENC_KEY` (or `SECRET_KEY` if you rely on the fallback) after credentials are stored** — the existing ciphertext becomes undecryptable and you must re-enter the credentials. The key lives only in `.env`, so a leaked DB dump alone cannot reveal the credentials.
+
+**In Docker**: the `docker-compose.yml` `environment:` block overrides `.env` for internal service URLs only. The encryption key and bootstrap secrets still come from `.env` via `env_file:`.
 
 | Secret | Where Stored | Rotation |
 |--------|-------------|---------|
-| Anthropic API key | `.env` → `ANTHROPIC_API_KEY` | Revoke in Anthropic Console |
-| Jira API token | `.env` → `JIRA_API_TOKEN` | Revoke in Atlassian account |
-| GitHub PAT | `.env` → `GITHUB_PAT` | Revoke in GitHub Settings → Tokens |
+| LLM provider keys (Anthropic/Groq/…) | DB (`llm_provider`, encrypted) — seeded from `.env` | Edit in Settings → LLM Providers; revoke in provider console |
+| Jira API token | DB (`app_credential`, encrypted) — seeded from `.env` | Edit in Settings → Connections; revoke in Atlassian account |
+| Confluence token | DB (`app_credential`, encrypted) | Edit in Settings → Connections |
+| GitHub PAT | DB (`app_credential`, encrypted) | Edit in Settings → Connections; revoke in GitHub → Tokens |
+| Webhook secret | DB (`app_credential`, encrypted) | Edit in Settings → Connections; update Jira Automation rule |
+| Credential encryption key | `.env` → `CREDENTIAL_ENC_KEY` | Do not rotate after seeding (re-enter creds if you must) |
 | Admin password | `.env` → `ADMIN_PASSWORD` | Edit `.env`, restart app |
-| Webhook secret | `.env` → `JIRA_WEBHOOK_SECRET` | Update in both `.env` and Jira Automation rule |
 
 ### Startup Security Checks
 

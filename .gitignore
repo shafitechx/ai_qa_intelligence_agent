@@ -29,6 +29,10 @@ config/system_prompt.txt
 logs/
 *.log
 
+# ── Backup artifacts (created by backup.sh — never commit) ────
+_backup/
+qa_backup_*.tar.gz
+
 # ── Docker ────────────────────────────────────────────────────
 .docker/
 

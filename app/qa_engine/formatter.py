@@ -8,6 +8,32 @@ import datetime
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
+def _test_text(test) -> str:
+    """Extract text from a test case that may be a string (old) or dict (new)."""
+    if isinstance(test, dict):
+        return test.get("text") or test.get("test_text") or str(test)
+    return str(test)
+
+
+def _test_md(test) -> str:
+    """Render a test for Markdown — text plus AC mapping and automation hint suffix.
+
+    Old string-format tests render as plain text. New object-format tests append
+    `[AC 1, AC 2]` and `(api)` so traceability survives in the saved report.
+    """
+    text = _test_text(test)
+    if not isinstance(test, dict):
+        return text
+    suffix = []
+    acs = test.get("maps_to_ac") or []
+    if acs:
+        suffix.append("[" + ", ".join(str(a) for a in acs) + "]")
+    hint = test.get("automation_hint")
+    if hint:
+        suffix.append(f"({hint})")
+    return f"{text}  {' '.join(suffix)}".rstrip() if suffix else text
+
+
 def _fa(result: dict) -> dict:
     """Return feature_analysis sub-dict safely."""
     return result.get("feature_analysis") or {}
@@ -93,13 +119,13 @@ def format_qa_adf(
             doc_content.append(_heading(2, layer_title))
             if positive:
                 doc_content.append(_heading(3, "Positive Cases"))
-                doc_content.append(_bullet_list(positive))
+                doc_content.append(_bullet_list([_test_text(t) for t in positive]))
             if negative:
                 doc_content.append(_heading(3, "Negative Cases"))
-                doc_content.append(_bullet_list(negative))
+                doc_content.append(_bullet_list([_test_text(t) for t in negative]))
             if edge_cases:
                 doc_content.append(_heading(3, "Edge Cases"))
-                doc_content.append(_bullet_list(edge_cases))
+                doc_content.append(_bullet_list([_test_text(t) for t in edge_cases]))
 
     for title, key in [
         ("Regression Impact",       "regression_impact"),
@@ -222,15 +248,15 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
         body += ["## Frontend Tests", ""]
         if fe_positive:
             body += ["### Positive Cases", ""]
-            body += [f"- {i}" for i in fe_positive]
+            body += [f"- {_test_md(i)}" for i in fe_positive]
             body.append("")
         if fe_negative:
             body += ["### Negative Cases", ""]
-            body += [f"- {i}" for i in fe_negative]
+            body += [f"- {_test_md(i)}" for i in fe_negative]
             body.append("")
         if fe_edge_cases:
             body += ["### Edge Cases", ""]
-            body += [f"- {i}" for i in fe_edge_cases]
+            body += [f"- {_test_md(i)}" for i in fe_edge_cases]
             body.append("")
         body += ["---", ""]
 
@@ -244,15 +270,15 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
         body += ["## Backend Tests", ""]
         if be_positive:
             body += ["### Positive Cases", ""]
-            body += [f"- {i}" for i in be_positive]
+            body += [f"- {_test_md(i)}" for i in be_positive]
             body.append("")
         if be_negative:
             body += ["### Negative Cases", ""]
-            body += [f"- {i}" for i in be_negative]
+            body += [f"- {_test_md(i)}" for i in be_negative]
             body.append("")
         if be_edge_cases:
             body += ["### Edge Cases", ""]
-            body += [f"- {i}" for i in be_edge_cases]
+            body += [f"- {_test_md(i)}" for i in be_edge_cases]
             body.append("")
         body += ["---", ""]
 
@@ -302,41 +328,3 @@ def format_qa_markdown(ticket_id: str, ticket: dict, result: dict) -> str:
     footer = [f"*AI QA Intelligence Agent — {today} — {' | '.join(footer_parts)}*"]
 
     return "\n".join(header + body + footer)
-
-
-# ── Legacy Jira wiki markup (kept for CLI fallback) ───────────────────────────
-
-def format_qa_comment(result: dict) -> str:
-    fa = _fa(result)
-    td = _td(result)
-    lines = ["h2. AI QA Intelligence Report", ""]
-    if fa.get("feature_type"):
-        lines += [
-            f"*Type:* {fa.get('feature_type')}  |  "
-            f"*Risk:* {fa.get('risk_score')}  |  "
-            f"*Tests:* {td.get('total', 0)}",
-            "",
-        ]
-
-    def section(title: str, items: list) -> list:
-        if not items:
-            return []
-        out = [f"h3. {title}", ""]
-        out += [f"* {i}" for i in items]
-        out.append("")
-        return out
-
-    fe = result.get("frontend") or {}
-    be = result.get("backend") or {}
-
-    lines += section("Frontend — Positive Cases", fe.get("positive", []))
-    lines += section("Frontend — Negative Cases", fe.get("negative", []))
-    lines += section("Frontend — Edge Cases",     fe.get("edge_cases", []))
-    lines += section("Backend — Positive Cases",  be.get("positive", []))
-    lines += section("Backend — Negative Cases",  be.get("negative", []))
-    lines += section("Backend — Edge Cases",      be.get("edge_cases", []))
-    lines += section("Regression Impact",         result.get("regression_impact", []))
-    lines += section("Risk Areas",                result.get("risk_areas", []))
-    lines += section("Coverage Gaps",             result.get("coverage_gaps", []))
-    lines.append("_Generated by AI QA Intelligence Agent_")
-    return "\n".join(lines)

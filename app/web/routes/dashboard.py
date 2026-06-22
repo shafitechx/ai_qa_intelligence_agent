@@ -18,8 +18,22 @@ async def dashboard(request: Request) -> HTMLResponse:
         "webhook_events": 0,
         "total_cost_usd": 0.0,
         "total_tokens": 0,
+        "active_provider": "",
+        "active_input_price": 0.0,
+        "active_output_price": 0.0,
     }
     recent_reports: list[dict] = []
+
+    # Active LLM provider — drives the (provider-aware) cost card
+    try:
+        from app.qa_engine.llm_providers import get_active_provider
+        ap = await get_active_provider()
+        if ap:
+            stats["active_provider"] = ap.name
+            stats["active_input_price"] = ap.input_price
+            stats["active_output_price"] = ap.output_price
+    except Exception:
+        pass
 
     try:
         from sqlalchemy import func, select
