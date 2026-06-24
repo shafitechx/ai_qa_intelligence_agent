@@ -52,10 +52,10 @@ async def add_repo(
     collection: str = Form(...),
     branch: str = Form("main"),
 ) -> RedirectResponse:
-    name = name.strip().strip("/")
-    if "/" not in name:
+    name = _normalize_repo_name(name)
+    if not name:
         resp = RedirectResponse("/rag", status_code=302)
-        set_flash(resp, "Repo must be in 'org/repo-name' format.", "error")
+        set_flash(resp, "Enter a GitHub URL or 'org/repo-name'.", "error")
         return resp
 
     try:
@@ -83,16 +83,64 @@ async def delete_repo(repo_id: str) -> RedirectResponse:
         from app.db.session import AsyncSessionLocal
         from app.db.models import GitHubRepo
 
+        # Load the row first so we know which collection + slug to clean in Qdrant,
+        # then delete the DB row.
         async with AsyncSessionLocal() as db:
-            await db.execute(delete(GitHubRepo).where(GitHubRepo.id == repo_id))
-            await db.commit()
+            r = await db.execute(select(GitHubRepo).where(GitHubRepo.id == repo_id))
+            repo = r.scalar_one_or_none()
+            repo_dict = _repo_to_dict(repo) if repo else None
+            if repo_dict:
+                await db.execute(delete(GitHubRepo).where(GitHubRepo.id == repo_id))
+                await db.commit()
+
+        if not repo_dict:
+            resp = RedirectResponse("/rag", status_code=302)
+            set_flash(resp, "Repo not found.", "error")
+            return resp
+
+        # Remove this repo's vectors from its Qdrant collection (best-effort —
+        # a DB row should still go away even if Qdrant is unreachable).
+        removed = await _delete_repo_vectors(repo_dict)
+
         resp = RedirectResponse("/rag", status_code=302)
-        set_flash(resp, "Repo removed.", "success")
+        set_flash(resp, f"Repo removed ({removed} vectors deleted from {repo_dict['collection']}).", "success")
         return resp
     except Exception as exc:
         resp = RedirectResponse("/rag", status_code=302)
         set_flash(resp, f"Error: {exc}", "error")
         return resp
+
+
+def _repo_slug(name: str) -> str:
+    """Bare repo name used as the `metadata.repo` payload value at index time.
+
+    Mirrors github_indexer._parse_repo_name's slug derivation (last path segment,
+    minus a trailing .git) without importing the indexer (avoids its heavy deps).
+    """
+    slug = (name or "").rstrip("/").split("/")[-1]
+    return slug[:-4] if slug.endswith(".git") else slug
+
+
+async def _delete_repo_vectors(repo: dict) -> int:
+    """Delete a repo's points from its collection, matched on metadata.repo. Best-effort."""
+    try:
+        from app.rag.qdrant_factory import make_qdrant_client
+        from qdrant_client.models import Filter, FieldCondition, MatchValue, FilterSelector
+
+        slug = _repo_slug(repo["name"])
+        collection = repo["collection"]
+        flt = Filter(must=[FieldCondition(key="metadata.repo", match=MatchValue(value=slug))])
+        client = make_qdrant_client()
+        try:
+            count = (await client.count(collection_name=collection, count_filter=flt, exact=True)).count
+            await client.delete(collection_name=collection, points_selector=FilterSelector(filter=flt))
+        finally:
+            await client.close()
+        log.info("rag.repo_vectors_deleted", repo=slug, collection=collection, count=count)
+        return count
+    except Exception as exc:
+        log.warning("rag.delete_repo_vectors_failed", repo=repo.get("name"), error=str(exc))
+        return 0
 
 
 @router.post("/index/{source}")
@@ -101,7 +149,16 @@ async def trigger_index(source: str, background_tasks: BackgroundTasks, repo_id:
     if source not in valid:
         return JSONResponse({"ok": False, "message": f"Unknown source: {source}"}, status_code=400)
 
-    job_id = await _create_job(source, repo_id or None)
+    # For a single GitHub repo, repo_id is the GitHubRepo.id — resolve its name
+    # for a readable job label and to confirm it exists.
+    repo_label = None
+    if source == "github" and repo_id:
+        repo = await _load_repo(repo_id)
+        if not repo:
+            return JSONResponse({"ok": False, "message": "Repository not found."}, status_code=404)
+        repo_label = repo["name"]
+
+    job_id = await _create_job(source, repo_label)
     background_tasks.add_task(_run_index_job, job_id, source, repo_id or None)
     return JSONResponse({"ok": True, "job_id": job_id, "message": f"Indexing {source} started"})
 
@@ -155,36 +212,67 @@ async def _update_job(job_id: str, status: str, chunks: int = 0, error: str | No
                 job.error = error
                 job.finished_at = datetime.utcnow()
                 await db.commit()
-
-                # Update GitHubRepo if applicable
-                if status == "done" and job.repo_name:
-                    from app.db.models import GitHubRepo
-                    from sqlalchemy import select as sel
-                    rr = await db.execute(sel(GitHubRepo).where(GitHubRepo.name == job.repo_name))
-                    repo = rr.scalar_one_or_none()
-                    if repo:
-                        repo.is_indexed = True
-                        repo.last_indexed_at = datetime.utcnow()
-                        repo.chunks_indexed = chunks
-                        await db.commit()
     except Exception as exc:
         log.warning("rag.update_job_failed", job_id=job_id, error=str(exc))
 
 
-async def _run_index_job(job_id: str, source: str, repo_name: str | None) -> None:
+async def _load_repo(repo_id: str) -> dict | None:
+    """Load one GitHubRepo by id as a plain dict."""
+    from sqlalchemy import select
+    from app.db.session import AsyncSessionLocal
+    from app.db.models import GitHubRepo
+    async with AsyncSessionLocal() as db:
+        r = await db.execute(select(GitHubRepo).where(GitHubRepo.id == repo_id))
+        repo = r.scalar_one_or_none()
+        return _repo_to_dict(repo) if repo else None
+
+
+async def _all_repos() -> list[dict]:
+    from sqlalchemy import select
+    from app.db.session import AsyncSessionLocal
+    from app.db.models import GitHubRepo
+    async with AsyncSessionLocal() as db:
+        r = await db.execute(select(GitHubRepo))
+        return [_repo_to_dict(row) for row in r.scalars().all()]
+
+
+async def _mark_repo_indexed(repo_id: str, chunks: int) -> None:
+    """Record the result on the repo row — indexed only if chunks were actually stored."""
+    from sqlalchemy import select
+    from app.db.session import AsyncSessionLocal
+    from app.db.models import GitHubRepo
+    async with AsyncSessionLocal() as db:
+        r = await db.execute(select(GitHubRepo).where(GitHubRepo.id == repo_id))
+        repo = r.scalar_one_or_none()
+        if repo:
+            repo.is_indexed = chunks > 0
+            repo.chunks_indexed = chunks
+            repo.last_indexed_at = datetime.utcnow()
+            await db.commit()
+
+
+def _cfg_from_repo(repo: dict) -> dict:
+    return {"name": repo["name"], "collection": repo["collection"], "branch": repo["branch"]}
+
+
+async def _run_index_job(job_id: str, source: str, repo_id: str | None) -> None:
     chunks = 0
     try:
         if source == "github":
             from app.rag.indexers.github_indexer import GitHubIndexer
-            from app.config import settings
-            from app.rag.indexers.github_indexer import REPOS
             indexer = GitHubIndexer()
-            if repo_name:
-                cfg = next((r for r in REPOS if r["name"] == repo_name), None)
-                if cfg:
-                    chunks = await indexer.index_repo(cfg) or 0
+            if repo_id:
+                repo = await _load_repo(repo_id)
+                if not repo:
+                    raise ValueError(f"Repository {repo_id} not found")
+                chunks = await indexer.index_repo(_cfg_from_repo(repo)) or 0
+                await _mark_repo_indexed(repo_id, chunks)
             else:
-                chunks = await indexer.index_all() or 0
+                # Index every repo registered in the DB
+                for repo in await _all_repos():
+                    c = await indexer.index_repo(_cfg_from_repo(repo)) or 0
+                    await _mark_repo_indexed(repo["id"], c)
+                    chunks += c
         elif source == "confluence":
             from app.rag.indexers.confluence_indexer import ConfluenceIndexer
             indexer = ConfluenceIndexer()
@@ -208,23 +296,46 @@ async def _run_index_job(job_id: str, source: str, repo_name: str | None) -> Non
 async def _get_collection_stats() -> list[dict]:
     stats = []
     try:
-        from app.rag.qdrant_factory import get_qdrant_client
-        client = await get_qdrant_client()
-        collections = await client.get_collections()
-        existing = {c.name for c in collections.collections}
-        for name in _COLLECTIONS:
-            if name in existing:
-                info = await client.get_collection(name)
-                stats.append({
-                    "name": name,
-                    "count": info.points_count or 0,
-                    "status": "indexed",
-                })
-            else:
-                stats.append({"name": name, "count": 0, "status": "empty"})
-    except Exception:
+        from app.rag.qdrant_factory import make_qdrant_client
+        client = make_qdrant_client()
+        try:
+            collections = await client.get_collections()
+            existing = {c.name for c in collections.collections}
+            for name in _COLLECTIONS:
+                if name in existing:
+                    info = await client.get_collection(name)
+                    stats.append({
+                        "name": name,
+                        "count": info.points_count or 0,
+                        "status": "indexed",
+                    })
+                else:
+                    stats.append({"name": name, "count": 0, "status": "empty"})
+        finally:
+            await client.close()
+    except Exception as exc:
+        log.warning("rag.collection_stats_failed", error=str(exc))
         stats = [{"name": n, "count": 0, "status": "unknown"} for n in _COLLECTIONS]
     return stats
+
+
+def _normalize_repo_name(raw: str) -> str:
+    """Normalize a repo identifier to canonical 'org/repo'.
+
+    Accepts a full GitHub URL (with or without .git) or an 'org/repo' string.
+    Returns '' if it can't resolve to at least org/repo.
+    """
+    n = (raw or "").strip().rstrip("/")
+    if not n:
+        return ""
+    if "github.com/" in n:
+        n = n.split("github.com/", 1)[1]
+    if n.endswith(".git"):
+        n = n[:-4]
+    segs = [s for s in n.split("/") if s]
+    if len(segs) < 2:
+        return ""
+    return "/".join(segs[-2:])
 
 
 def _repo_to_dict(row) -> dict:

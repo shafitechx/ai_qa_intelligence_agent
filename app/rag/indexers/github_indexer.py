@@ -50,6 +50,26 @@ VECTOR_SIZE = settings.fastembed_dimensions
 
 def _collection_for(repo_cfg: dict) -> str:
     return FRONTEND_COLLECTION if repo_cfg.get("type") == "frontend" else BACKEND_COLLECTION
+
+
+def _parse_repo_name(name: str) -> tuple[str, str]:
+    """From a stored repo identifier (full URL or 'org/repo') return (clone_url, slug).
+
+    Accepts e.g. 'https://github.com/TalentNet/ssr-community.git', that same URL
+    without '.git', or 'TalentNet/ssr-community'. The slug is the bare repo name,
+    used for the local clone dir and chunk metadata.
+    """
+    n = (name or "").strip().rstrip("/")
+    if n.startswith("http://") or n.startswith("https://"):
+        clone_url = n if n.endswith(".git") else n + ".git"
+    elif n.endswith(".git"):
+        clone_url = n
+    else:
+        clone_url = f"https://github.com/{n}.git"
+    slug = clone_url.rstrip("/").split("/")[-1]
+    if slug.endswith(".git"):
+        slug = slug[:-4]
+    return clone_url, slug
 MAX_CHUNK_TOKENS = 400             # max tokens per chunk
 MIN_CHUNK_CHARS = 80               # skip trivially small chunks
 
@@ -264,22 +284,52 @@ class GitHubIndexer:
         self._qdrant   = make_qdrant_client()
         self._chunker  = CodeChunker()
         self._pat      = settings.github_pat
+        self._ensure_git_safe()
 
-    async def index_all(self, force_reclone: bool = False, clean: bool = False) -> None:
+    @staticmethod
+    def _ensure_git_safe() -> None:
+        """Trust bind-mounted clone dirs.
+
+        `repos/` is a Docker bind-mount, so clones are owned by the host UID while
+        git runs as a different user in the container — git then aborts with
+        'detected dubious ownership'. Marking the paths safe avoids that.
+        """
+        try:
+            from git import Git
+            Git().config("--global", "--add", "safe.directory", "*")
+        except Exception as exc:
+            log.warning("github_indexer.git_safe_failed", error=str(exc))
+
+    async def index_all(self, force_reclone: bool = False, clean: bool = False) -> int:
         if clean:
             await self._drop_collections()
         await self._ensure_collections()
+        total = 0
         for repo_cfg in REPOS:
-            await self.index_repo(repo_cfg, force_reclone=force_reclone)
+            total += await self.index_repo(repo_cfg, force_reclone=force_reclone) or 0
+        return total
 
-    async def index_repo(self, repo_cfg: dict, force_reclone: bool = False) -> None:
-        name     = repo_cfg["name"]
-        url      = repo_cfg["url"]
-        repo_type = repo_cfg["type"]
-        clone_dir = REPOS_DIR / name
+    async def index_repo(self, repo_cfg: dict, force_reclone: bool = False) -> int:
+        """Index one repo and return the number of chunks indexed.
 
-        collection = _collection_for(repo_cfg)
-        log.info("github_indexer.start", repo=name, collection=collection)
+        Accepts either a built-in REPOS entry (name=slug, url, type) or a
+        DB-backed repo (name = URL or 'org/repo', explicit `collection`, `branch`).
+        """
+        # Resolve clone URL, slug, and collection from whichever shape we got.
+        if repo_cfg.get("url") and repo_cfg.get("type"):          # built-in REPOS entry
+            url = repo_cfg["url"]
+            slug = repo_cfg["name"]
+            collection = _collection_for(repo_cfg)
+        else:                                                      # DB-backed repo
+            url, slug = _parse_repo_name(repo_cfg.get("name", ""))
+            collection = repo_cfg.get("collection") or BACKEND_COLLECTION
+
+        repo_type = "frontend" if collection == FRONTEND_COLLECTION else "backend"
+        branch = (repo_cfg.get("branch") or "main").strip() or "main"
+        clone_dir = REPOS_DIR / slug
+
+        await self._ensure_collections()
+        log.info("github_indexer.start", repo=slug, collection=collection, branch=branch)
 
         # Clone or pull
         clone_url = self._inject_pat(url)
@@ -287,24 +337,46 @@ class GitHubIndexer:
             shutil.rmtree(clone_dir, onexc=_force_remove)
 
         if not clone_dir.exists():
-            log.info("github_indexer.cloning", repo=name)
-            await asyncio.to_thread(Repo.clone_from, clone_url, clone_dir)
+            log.info("github_indexer.cloning", repo=slug, branch=branch)
+            try:
+                await asyncio.to_thread(lambda: Repo.clone_from(clone_url, clone_dir, branch=branch))
+            except Exception as exc:
+                # Requested branch may not exist — fall back to the repo's default branch.
+                log.warning("github_indexer.branch_fallback", repo=slug, branch=branch, error=str(exc))
+                if clone_dir.exists():
+                    shutil.rmtree(clone_dir, onexc=_force_remove)
+                await asyncio.to_thread(Repo.clone_from, clone_url, clone_dir)
         else:
-            log.info("github_indexer.pulling", repo=name)
-            repo = await asyncio.to_thread(Repo, clone_dir)
-            await asyncio.to_thread(repo.remotes.origin.pull)
+            log.info("github_indexer.pulling", repo=slug)
+            try:
+                repo = await asyncio.to_thread(Repo, clone_dir)
+                # Bind-mounted clones often pick up working-tree noise (CRLF/LF,
+                # file-mode flips) that makes `git pull` refuse. These are
+                # throwaway read-only clones, so discard local changes first.
+                await asyncio.to_thread(lambda: repo.git.reset("--hard"))
+                await asyncio.to_thread(lambda: repo.git.clean("-fd"))
+                await asyncio.to_thread(repo.remotes.origin.pull)
+            except Exception as exc:
+                # Last resort — wipe and re-clone for a guaranteed clean tree.
+                log.warning("github_indexer.pull_failed_reclone", repo=slug, error=str(exc))
+                shutil.rmtree(clone_dir, onexc=_force_remove)
+                try:
+                    await asyncio.to_thread(lambda: Repo.clone_from(clone_url, clone_dir, branch=branch))
+                except Exception:
+                    await asyncio.to_thread(Repo.clone_from, clone_url, clone_dir)
 
         # Walk files and chunk
         chunks: list[CodeChunk] = []
         for file_path in self._walk_files(clone_dir):
-            file_chunks = self._chunker.chunk_file(file_path, name, repo_type)
+            file_chunks = self._chunker.chunk_file(file_path, slug, repo_type)
             chunks.extend(file_chunks)
 
-        log.info("github_indexer.chunked", repo=name, total_chunks=len(chunks))
+        log.info("github_indexer.chunked", repo=slug, total_chunks=len(chunks))
 
         # Embed and upsert in batches
-        await self._embed_and_upsert(chunks, repo=name, collection=collection)
-        log.info("github_indexer.done", repo=name, collection=collection, indexed=len(chunks))
+        await self._embed_and_upsert(chunks, repo=slug, collection=collection)
+        log.info("github_indexer.done", repo=slug, collection=collection, indexed=len(chunks))
+        return len(chunks)
 
     async def _embed_and_upsert(self, chunks: list[CodeChunk], repo: str, collection: str) -> None:
         batch_size = 50

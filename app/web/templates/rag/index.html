@@ -46,8 +46,8 @@
         <form method="post" action="/rag/repos/add">
           <div class="grid grid-cols-2 gap-3 mb-3">
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Repository (org/repo)</label>
-              <input name="name" type="text" placeholder="my-org/backend-api" required
+              <label class="block text-xs font-medium text-slate-600 mb-1">Repository (org/repo or GitHub URL)</label>
+              <input name="name" type="text" placeholder="my-org/backend-api or https://github.com/my-org/backend-api" required
                 class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 placeholder-slate-400
                        focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 outline-none">
             </div>
@@ -108,7 +108,7 @@
 
             <!-- Index button -->
             <button
-              @click="indexRepo('{{ repo.name }}', $el)"
+              @click="indexRepo('{{ repo.id }}', $el)"
               :disabled="status === 'running'"
               class="text-xs font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-40 transition-colors">
               <span x-show="status !== 'running'">Index</span>
@@ -141,21 +141,26 @@
       </div>
       <div class="divide-y divide-slate-50">
         {% for job in recent_jobs %}
-        <div class="flex items-center justify-between px-6 py-3">
-          <div>
-            <span class="text-sm font-medium text-slate-700">{{ job.source }}</span>
-            {% if job.repo_name %}<span class="text-xs text-slate-400 ml-1.5">{{ job.repo_name }}</span>{% endif %}
+        <div class="px-6 py-3">
+          <div class="flex items-center justify-between">
+            <div class="min-w-0">
+              <span class="text-sm font-medium text-slate-700">{{ job.source }}</span>
+              {% if job.repo_name %}<span class="text-xs text-slate-400 ml-1.5">{{ job.repo_name }}</span>{% endif %}
+            </div>
+            <div class="flex items-center gap-3 shrink-0">
+              {% if job.chunks_indexed %}<span class="text-xs text-slate-400">{{ job.chunks_indexed }} chunks</span>{% endif %}
+              <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
+                {% if job.status == 'done' %}bg-emerald-100 text-emerald-700
+                {% elif job.status == 'running' %}bg-blue-100 text-blue-700
+                {% elif job.status == 'failed' %}bg-red-100 text-red-700
+                {% else %}bg-slate-100 text-slate-600{% endif %}">
+                {{ job.status }}
+              </span>
+            </div>
           </div>
-          <div class="flex items-center gap-3">
-            {% if job.chunks_indexed %}<span class="text-xs text-slate-400">{{ job.chunks_indexed }} chunks</span>{% endif %}
-            <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium
-              {% if job.status == 'done' %}bg-emerald-100 text-emerald-700
-              {% elif job.status == 'running' %}bg-blue-100 text-blue-700
-              {% elif job.status == 'failed' %}bg-red-100 text-red-700
-              {% else %}bg-slate-100 text-slate-600{% endif %}">
-              {{ job.status }}
-            </span>
-          </div>
+          {% if job.status == 'failed' and job.error %}
+          <pre class="mt-1.5 text-xs text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2 whitespace-pre-wrap break-words">{{ job.error }}</pre>
+          {% endif %}
         </div>
         {% endfor %}
       </div>
@@ -209,10 +214,10 @@ async function triggerIndex(source, btn) {
   }
 }
 
-async function indexRepo(repoName, btn) {
+async function indexRepo(repoId, btn) {
   const row = btn.closest('[x-data]');
   row._x_dataStack[0].status = 'running';
-  const params = new URLSearchParams({repo_id: repoName});
+  const params = new URLSearchParams({repo_id: repoId});
   try {
     const r = await fetch(`/rag/index/github?${params}`, {method:'POST'});
     const d = await r.json();
@@ -236,6 +241,9 @@ function pollJob(jobId, el) {
             ? `Done — ${d.chunks_indexed} chunks indexed`
             : `Failed: ${d.error}`;
         }
+        // Refresh so the indexed badge, chunk counts, and collection stats
+        // reflect the real DB/Qdrant state (not just the transient row status).
+        if (d.status === 'done') setTimeout(() => location.reload(), 1200);
       }
     } catch(e) { clearInterval(interval); }
   }, 2500);

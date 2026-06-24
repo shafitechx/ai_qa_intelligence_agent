@@ -1,0 +1,437 @@
+AGENT PROJECT
+Structure Blueprint
+&amp; Audit Checklist
+9-Layer Modern Agent Architecture · Reference Document
+Use this document to audit any AI agent project — check if all 9 layers are properly structured,
+files are in place, and critical safeguards are implemented before going to production.
+☐ Required
+Must exist to ship
+☐ Recommended
+Should exist for quality
+⚠ Warning
+Missing = production risk
+## 1 · How to Use This Document
+This document is your audit checklist for any AI agent project. Use it in three ways:
+Before starting — as a project setup guide to know what to build
+During development — as a progress tracker to know what is missing
+Before going live — as a pre-production sign-off checklist
+Work through each of the 9 layers in order. For each layer, tick the Required checks before moving on. Recommended checks improve reliability and are expected in production-grade projects.
+## 2 · Root Project Structure
+Every agent project must have this top-level folder structure. Layer-specific sub-folders are detailed in each layer&apos;s section below.
+your-agent-project/
+├── CLAUDE.md                    # Layer 1 — Agent constitution
+├── README.md                    # What this agent does, how to run it
+├── requirements.txt             # Python dependencies (or package.json)
+├── .env.example                 # API keys template — never commit .env
+│
+├── memory/                      # Layer 2 — Persistent memory
+├── context/                     # Layer 3 — Context assembly logic
+├── skills/                      # Layer 4 — Reusable skill packages
+├── planner/                     # Layer 5 — Orchestration and planning
+├── tools/                       # Layer 6 — External tool integrations
+├── guardrails/                  # Layer 7 — Safety and budget controls
+├── agents/                      # Layer 8 — Subagent definitions
+├── evals/                       # Layer 9 — Evaluation and test cases
+│
+├── logs/                        # Runtime logs (gitignored)
+├── outputs/                     # Agent output files (gitignored)
+└── tests/                       # Unit tests for tools and skills
+## Root-level required files
+✓
+Check Item
+What to look for
+☐
+README.md exists
+Explains what the agent does, how to run it, and any setup steps
+☐
+CLAUDE.md exists
+Agent&apos;s constitution — role, rules, constraints, output format
+☐
+.env.example committed
+Shows which API keys are needed without exposing real values
+☐
+.env never committed
+Real API keys are in .gitignore — never in the repository
+☐
+requirements.txt / package.json
+All dependencies pinned to specific versions
+☐
+All 9 layer directories exist
+Even if empty, the folder structure signals the architecture
+## 3 · Layer-by-Layer Audit
+Each layer below has three things: what it is for, the expected file structure, and a checklist of required and recommended items to verify.
+1
+Instructions   The Control Layer
+Purpose: Defines the agent&apos;s behavior, boundaries, and rules. This is the first thing loaded and never changes at runtime.
+## Expected file structure
+├── CLAUDE.md                    # Global agent instructions
+├── .claude/CLAUDE.md            # Project-level override instructions
+├── system_prompt.txt            # Base system prompt (if external)
+└── config/
+    ├── constraints.md           # Hard limits — what the agent must never do
+    └── output_format.md         # How the agent formats its responses
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+CLAUDE.md exists at root
+File is present and not empty
+☐
+Role is clearly defined
+Agent knows exactly what it is and what it does
+☐
+Output format is specified
+Agent knows expected format: markdown, JSON, plain text etc.
+☐
+Hard constraints are listed
+What the agent must never do is explicitly stated
+☐
+Environment context is set
+Agent knows which tools, APIs, files it has access to
+☐
+Tone and style guidelines
+Instructions cover how the agent communicates
+2
+Memory   The Context Layer
+Purpose: Stores and retrieves information across sessions. Without memory, every run starts cold with no knowledge of past interactions.
+## Expected file structure
+├── memory/
+│   ├── session.json             # Short-term: current session state
+│   ├── long_term.json           # Long-term: facts, preferences, history
+│   └── episodic/               # Past interaction summaries
+│       └── 2025-06-*.json
+└── vector_store/               # RAG store (optional — upgrade from JSON)
+    ├── index/                   # Embeddings index
+    └── chunks/                  # Document chunks
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+memory/ directory exists
+Not relying on in-context-only memory
+☐
+Session state is written after each run
+Agent saves what it did, not just what it said
+☐
+Long-term facts are persistent
+User preferences, key facts survive across sessions
+☐
+Memory is loaded at startup
+Agent reads memory before processing any request
+☐
+Memory has a size limit / pruning strategy
+Old entries are archived not accumulated indefinitely
+☐
+Vector store set up (for RAG)
+If knowledge base &gt; 100 docs, embeddings are used
+3
+Context Assembly   The Preparation Layer
+Purpose: Selects and assembles what goes into the context window before every LLM call. Prevents irrelevant noise from degrading output quality.
+## Expected file structure
+├── context/
+│   ├── assembler.py             # Main context assembly logic
+│   ├── filters.py               # Rules for what to include/exclude
+│   ├── ranker.py                # Relevance scoring for retrieved chunks
+│   └── templates/
+│       ├── base.txt             # Base context template
+│       └── task_specific/       # Per-task context templates
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+Context is assembled, not just appended
+There is logic to select what goes in — not everything
+☐
+Irrelevant history is filtered out
+Old unrelated messages are excluded from the window
+☐
+Token budget is respected
+Context assembly checks estimated token count before sending
+☐
+Most relevant items are ranked first
+Recent or most-relevant chunks appear earliest in context
+☐
+Task-specific templates exist
+Different task types get different context shapes
+4
+Skills   The Knowledge Layer
+Purpose: Reusable, loadable expertise. Each skill is a self-contained set of instructions and resources for a specific task domain.
+## Expected file structure
+├── skills/
+│   ├── SKILL_INDEX.md           # List of all skills and when to use them
+│   ├── skill-name-1/
+│   │   ├── SKILL.md             # Instructions for this skill
+│   │   ├── scripts/             # Executable helpers
+│   │   ├── references/          # Domain knowledge files
+│   │   └── assets/              # Templates, icons, fonts
+│   └── skill-name-2/
+│       └── SKILL.md
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+skills/ directory exists with at least 1 skill
+Project has at least one packaged skill
+☐
+Each skill has a SKILL.md
+Instructions are inside the skill, not in the root CLAUDE.md
+☐
+SKILL.md has a YAML frontmatter with description
+name: and description: fields present at top of file
+☐
+Skills are loaded on demand only
+Agent does not load all skills every run
+☐
+SKILL_INDEX.md documents when each skill triggers
+Another developer can read this and understand the skill system
+☐
+Scripts in skills are tested independently
+Each script can be run standalone without the full agent
+5
+Planner / Orchestrator   The Brain Layer
+Purpose: Decides what to do, in what order, and which tools/skills to use. This is what makes the system an agent rather than a single-shot script.
+## Expected file structure
+├── planner/
+│   ├── orchestrator.py          # Main planning loop
+│   ├── task_decomposer.py       # Breaks goals into steps
+│   ├── tool_selector.py         # Chooses tools per step
+│   ├── router.py                # Routes to correct skill or subagent
+│   └── state_machine.py         # Tracks plan execution state
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+A planning step exists before execution
+Agent thinks before it acts — not just reactive
+☐
+Tasks are decomposed into sub-steps
+Complex goals are broken down, not attempted in one call
+☐
+Tool selection is explicit
+Agent decides which tool to use and why — not always the same tool
+☐
+Plan state is tracked
+Agent knows which steps are done, in progress, pending
+☐
+Retry logic is implemented
+If a step fails, agent retries with adjusted approach
+☐
+Planner is separate from executor
+Planning logic is in a different file/function than action logic
+6
+Tools &amp; Integrations   The Capability Layer
+Purpose: External capabilities the agent can invoke. Each tool is a wrapper around one external system with clear input/output contracts.
+## Expected file structure
+├── tools/
+│   ├── __init__.py              # Tool registry — all tools imported here
+│   ├── web_search.py            # Web search integration
+│   ├── file_io.py               # Read/write local files
+│   ├── api_client.py            # Generic REST API wrapper
+│   ├── code_executor.py         # Run code in sandbox
+│   └── mcp/                     # MCP server connections
+│       ├── atlassian.py         # Jira / Confluence
+│       └── slack.py             # Slack
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+tools/ directory exists with at least 1 tool
+Agent can do something beyond generating text
+☐
+Each tool has a clear input/output contract
+Function signature or docstring defines what goes in and out
+☐
+Tools handle errors and return structured errors
+Tool failure does not crash the agent — it returns an error object
+☐
+Tool registry exists (__init__.py or tools.yaml)
+Agent can discover available tools programmatically
+☐
+Tools are testable independently
+Each tool can be called in isolation without running the full agent
+☐
+Tool calls are logged
+Every tool invocation is written to a log with inputs and outputs
+7
+Guardrails   The Safety Layer
+Purpose: Prevents the agent from taking harmful, expensive, or irreversible actions. Must run before every action, not just at startup.
+## Expected file structure
+├── guardrails/
+│   ├── policy.py                # Policy checks — what is/isn&apos;t allowed
+│   ├── budget.py                # API call counter, cost estimator
+│   ├── validator.py             # Output validation before delivery
+│   ├── dry_run.py               # Simulate actions without executing
+│   └── human_review.py          # Pause and ask for approval on high-risk actions
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+Budget cap is implemented
+Agent has a max API calls / tokens per run limit
+☐
+Dry run mode exists
+Running with --dry-run shows what would happen without doing it
+☐
+Pre-action validation runs before every tool call
+Agent checks if the action is allowed before executing it
+☐
+Output is validated before delivery
+Agent checks its own output for quality/safety before returning it
+☐
+Human-in-the-loop triggers for high-risk actions
+Irreversible or expensive actions require explicit approval
+☐
+Cost estimation is logged
+Agent writes estimated token/cost to log on every run
+8
+Subagents / Workers   The Execution Layer
+Purpose: Specialized worker agents with isolated contexts and custom permissions. Enable parallel execution and domain specialization.
+## Expected file structure
+├── agents/
+│   ├── base_agent.py            # Base class all subagents inherit from
+│   ├── researcher.py            # Web research specialist
+│   ├── writer.py                # Content writing specialist
+│   ├── coder.py                 # Code generation/execution specialist
+│   ├── reviewer.py              # Quality review specialist
+│   └── coordinator.py           # Spawns and manages subagents
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+Each subagent has its own system prompt
+Not all agents use the same instructions
+☐
+Subagents run in isolated contexts
+One subagent&apos;s history does not bleed into another&apos;s
+☐
+Coordinator manages result assembly
+Parent agent collects and merges subagent outputs
+☐
+Subagents have limited permissions
+Researcher can only read — not write. Writer can not call APIs.
+☐
+Parallel execution is implemented
+Multiple subagents can run concurrently for speed
+☐
+Subagent outputs are validated before use
+Parent agent checks quality of worker output before proceeding
+9
+Evaluation &amp; Feedback   The Improvement Layer
+Purpose: Measures agent output quality, tracks regressions, and feeds learning back into the system. Without this layer you cannot improve the agent systematically.
+## Expected file structure
+├── evals/
+│   ├── eval_set.json            # Test cases with inputs and expected outputs
+│   ├── run_evals.py             # Runs all test cases and scores results
+│   ├── grader.py                # Scores outputs (LLM-as-judge or rule-based)
+│   ├── regression.py            # Compares current run to last known-good run
+│   └── results/
+│       └── 2025-06-*.json       # Eval results per run, timestamped
+## Audit checklist
+✓
+Check Item
+What to look for
+☐
+evals/ directory exists
+At least a placeholder — signals intent to evaluate
+☐
+At least 5 test cases defined
+Minimum viable eval set covers the main use cases
+☐
+Each test case has expected output
+Not just input — evaluator knows what good looks like
+☐
+Eval runner script exists
+Can run all evals with a single command
+☐
+Results are saved and timestamped
+Can compare today&apos;s run vs last week&apos;s run
+☐
+Regression test covers known past failures
+Test cases include bugs that were previously fixed
+## 4 · Project Maturity Score
+After completing the audit, calculate your score using the table below. Count ticked required and recommended items.
+Score
+Maturity Level — What it Means
+&lt; 40% required checks
+Prototype — Not ready for real use. Core layers are missing.
+40–70% required checks
+Alpha — Functional in happy path. Will break on edge cases.
+70–90% required checks
+Beta — Reliable for internal use. Not production-ready yet.
+90–100% required checks
+Production-ready — All critical safeguards in place. Can ship.
++ 50% recommended
+Mature — Resilient, observable, and maintainable long-term.
++ 80% recommended
+Senior-grade — Architecture quality matches enterprise standards.
+## 5 · Pre-Production Sign-Off Checklist
+Before deploying any agent to production (real users, real data, real API costs), every item below must be ticked.
+✓
+Check Item
+What to look for
+☐
+All Layer 1 required checks pass
+Agent has a clear constitution and cannot go off-script
+☐
+Budget cap tested and confirmed
+Ran the agent with a strict cap — it stops at the limit
+☐
+Dry run mode works correctly
+Agent prints planned actions without executing them
+☐
+At least 5 evals pass
+Agent produces correct output on the core test cases
+☐
+No API keys in source code
+Confirmed via git grep or similar scan
+☐
+Error handling tested
+Deliberately broke a tool call — agent handled it gracefully
+☐
+Memory does not leak between users
+If multi-user: confirmed sessions are isolated
+☐
+All tool calls are logged
+Every external action is traceable in logs
+☐
+Human review trigger tested
+High-risk action paused and waited for approval
+☐
+Regression suite passes
+No previously-fixed bugs reintroduced
+☐
+Output validated on edge cases
+Tested with empty input, very long input, and invalid input
+☐
+Costs estimated for 1 day of normal usage
+Projected daily API cost is known and acceptable
+## 6 · Quick Reference: Layer → File
+Layer
+Minimum file(s) required
+1 · Instructions
+CLAUDE.md at project root
+2 · Memory
+memory/session.json  +  memory/long_term.json
+3 · Context Assembly
+context/assembler.py
+4 · Skills
+skills/&lt;name&gt;/SKILL.md  (at least one)
+5 · Planner
+planner/orchestrator.py
+6 · Tools
+tools/__init__.py  +  at least one tool file
+7 · Guardrails
+guardrails/budget.py  +  guardrails/dry_run.py
+8 · Subagents
+agents/base_agent.py  +  at least one worker
+9 · Evaluation
+evals/eval_set.json  +  evals/run_evals.py
+Agent Project Structure Blueprint v1.0  ·  Built on the 9-Layer Modern Agent Architecture  ·  Shafi · TalentNet Technology
