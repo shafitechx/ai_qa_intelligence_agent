@@ -1,0 +1,16 @@
+{
+  "_instructions": "Gold set for measuring test-coverage quality. For each ticket, fill in the gold labels by hand from a known-good manual review: 'expected_acs' = the AC IDs that good coverage MUST hit (match the IDs the pipeline assigns, e.g. 'AC 1','AC 2'); 'expected_entities' = real component/route/endpoint/service/table names that good tests SHOULD cite (case-insensitive substring match against test text). Leave a list empty to skip that metric for the ticket. Run with: docker compose exec app python evals/run_evals.py  (use --ticket BT-9557 to run a subset). Results are saved timestamped under evals/results/ so you can compare before/after a change.",
+  "_example": {
+    "ticket_id": "BT-1234",
+    "expected_acs": ["AC 1", "AC 2", "AC 3"],
+    "expected_entities": ["JobsTable", "/jobs/search", "JobController", "applications"]
+  },
+  "tickets": [
+    { "ticket_id": "AIP-478", "expected_acs": [], "expected_entities": [] },
+    { "ticket_id": "AIP-447", "expected_acs": [], "expected_entities": [] },
+    { "ticket_id": "BT-9557", "expected_acs": [], "expected_entities": [] },
+    { "ticket_id": "BT-8537", "expected_acs": [], "expected_entities": [] },
+    { "ticket_id": "BT-9529", "expected_acs": [], "expected_entities": [] },
+    { "ticket_id": "BT-9357", "expected_acs": [], "expected_entities": [] }
+  ]
+}

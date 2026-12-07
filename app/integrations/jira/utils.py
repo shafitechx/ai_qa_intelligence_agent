@@ -45,6 +45,10 @@ async def fetch_ticket(ticket_id: str) -> dict:
     data = resp.json()
     fields = data.get("fields", {})
 
+    epic = await _fetch_epic(fields)
+    # Sibling stories under the same epic (when the epic has no subtasks field).
+    sibling_issues = await _fetch_epic_children(epic["id"], ticket_id) if (epic and epic.get("id")) else []
+
     summary = fields.get("summary", "")
     requirements = _adf_to_text(fields.get("customfield_10960"))
     description  = _adf_to_text(fields.get("description"))
@@ -76,7 +80,9 @@ async def fetch_ticket(ticket_id: str) -> dict:
         "pr_status": _extract_pr_status(fields),
         "comments": _extract_comments(fields),
         "parent": _extract_parent(fields),
-        "epic": None,                              # fetched separately if needed
+        "linked_issues": _parse_issue_links(fields),   # regression-risk signal (Phase 2)
+        "sibling_issues": sibling_issues,               # sibling stories under the same epic
+        "epic": epic,
         "retrieval_query": build_retrieval_query(summary, description, labels, issue_type),
         "risks": _adf_to_text(fields.get("customfield_10963")),
         "mvp_definition": _adf_to_text(fields.get("customfield_10959")),
@@ -101,12 +107,69 @@ async def fetch_comments(ticket_id: str) -> list[dict]:
     ]
 
 
-async def fetch_issue_links(ticket_id: str) -> list[dict]:
-    """Fetch linked issues (parent, blocks, approvals). No Claude token consumed."""
-    data = await _raw_issue(ticket_id)
-    links = data.get("fields", {}).get("issuelinks", [])
+async def _fetch_epic(fields: dict) -> dict | None:
+    """Resolve the epic for a ticket from the workspace's epic custom fields.
+
+    customfield_10003 = epic name (string), 10014/10004 = epic link (key). If only a
+    key is present, fetch its summary. Best-effort — returns None on any failure.
+    """
+    name = fields.get("customfield_10003")
+    if isinstance(name, str) and name and not name.startswith("http"):
+        return {"title": name}
+    key = fields.get("customfield_10014") or fields.get("customfield_10004")
+    if isinstance(key, str) and key:
+        try:
+            data = await _raw_issue(key)
+            return {"id": key, "title": data.get("fields", {}).get("summary", "")}
+        except Exception:
+            return {"id": key, "title": ""}
+    return None
+
+
+async def _jql_search(jql: str) -> list[dict]:
+    """Run a JQL search, trying the new (/search/jql) then legacy (/search) endpoint.
+    Raises if neither endpoint is usable; returns the issues list otherwise."""
+    params = {"jql": jql, "fields": "summary,status,issuetype", "maxResults": 20}
+    last_exc: Exception | None = None
+    for path in ("/search/jql", "/search"):
+        try:
+            async with httpx.AsyncClient(timeout=20) as client:
+                resp = await client.get(f"{_base()}{path}", headers=_headers(), params=params)
+                resp.raise_for_status()
+            return resp.json().get("issues", [])
+        except Exception as exc:
+            last_exc = exc
+            continue
+    raise last_exc or RuntimeError("jira search unavailable")
+
+
+async def _fetch_epic_children(epic_key: str, exclude_id: str) -> list[dict]:
+    """Sibling stories under the same epic, via JQL. Tries the classic 'Epic Link'
+    field then the next-gen 'parent' field. Best-effort — returns [] on any failure."""
+    for clause in (f'"Epic Link" = {epic_key}', f"parent = {epic_key}"):
+        jql = f'{clause} AND key != {exclude_id} ORDER BY created ASC'
+        try:
+            issues = await _jql_search(jql)
+        except Exception:
+            continue
+        if issues:
+            return [
+                {
+                    "key": i["key"],
+                    "summary": i.get("fields", {}).get("summary", ""),
+                    "status": i.get("fields", {}).get("status", {}).get("name", ""),
+                    "type": i.get("fields", {}).get("issuetype", {}).get("name", ""),
+                }
+                for i in issues
+            ]
+    return []
+
+
+def _parse_issue_links(fields: dict) -> list[dict]:
+    """Parse the `issuelinks` field into a flat list. Shared by fetch_ticket and
+    fetch_issue_links so both fetch paths surface the same regression-risk signal."""
     result = []
-    for link in links:
+    for link in fields.get("issuelinks", []):
         linked = link.get("inwardIssue") or link.get("outwardIssue")
         if linked:
             result.append({
@@ -117,6 +180,12 @@ async def fetch_issue_links(ticket_id: str) -> list[dict]:
                 "direction": "inward" if "inwardIssue" in link else "outward",
             })
     return result
+
+
+async def fetch_issue_links(ticket_id: str) -> list[dict]:
+    """Fetch linked issues (parent, blocks, approvals). No Claude token consumed."""
+    data = await _raw_issue(ticket_id)
+    return _parse_issue_links(data.get("fields", {}))
 
 
 # ── Push ──────────────────────────────────────────────────────────────────────

@@ -76,7 +76,7 @@ def _die(msg: str) -> None:
 
 # ── Pipeline ──────────────────────────────────────────────────────────────────
 
-async def run(ticket_id: str) -> None:
+async def run(ticket_id: str, post: bool = False) -> None:
     from app.config import settings
     from app.integrations.jira.utils import fetch_ticket, push_qa_report
     from app.rag.retriever import RAGRetriever
@@ -127,25 +127,32 @@ async def run(ticket_id: str) -> None:
 
     # ── 3. Build AI context ───────────────────────────────────────
     _step(3, STEPS, "Building AI context...")
-    from app.qa_engine.engine import _active_provider
-    context = await AIContextBuilder().build(ticket, rag_chunks, provider=_active_provider())
+    from app.qa_engine.llm_providers import get_active_provider
+    provider = await get_active_provider()
+    large_ctx = bool(provider and provider.provider_type == "anthropic")
+    context = await AIContextBuilder().build(ticket, rag_chunks, large_context=large_ctx)
     business = sum(1 for c in rag_chunks if c["source"] == "confluence_docs")
     technical = sum(1 for c in rag_chunks if c["source"] in ("github_backend", "github_frontend"))
     _ok(f"Context assembled  ({business} Confluence  |  {technical} GitHub  |  ticket fields)")
 
     # ── 4. Generate QA coverage — ONE LLM call ───────────────────
-    _step(4, STEPS, "Generating QA coverage with Claude (1 API call)...")
+    _step(4, STEPS, "Generating QA coverage (1 LLM call)...")
     _check_llm_key()
-    result = await QAIntelligenceEngine().generate(context)
+    result, usage = await QAIntelligenceEngine().generate(context)
 
-    fc = len(result.get("functional_coverage", []))
-    vc = len(result.get("validation_coverage", []))
-    ac = len(result.get("api_coverage", []))
+    fe = result.get("frontend") or {}
+    be = result.get("backend") or {}
+    fc = len(fe.get("positive", [])) + len(fe.get("negative", [])) + len(fe.get("edge_cases", []))
+    bc = len(be.get("positive", [])) + len(be.get("negative", [])) + len(be.get("edge_cases", []))
     rc = len(result.get("risk_areas", []))
-    _ok(f"Report generated  —  {fc} functional  |  {vc} validation  |  {ac} API  |  {rc} risks")
+    gc = len(result.get("coverage_gaps", []))
+    _ok(f"Report generated  —  {fc} frontend  |  {bc} backend  |  {rc} risks  |  {gc} gaps")
+    if usage.get("provider"):
+        _ok(f"Provider: {usage['provider']} ({usage.get('model', '')})  |  "
+            f"tokens in/out: {usage.get('input_tokens', 0)}/{usage.get('output_tokens', 0)}")
 
-    # ── 5. Save + push to Jira ────────────────────────────────────
-    _step(5, STEPS, "Saving report + pushing to Jira...")
+    # ── 5. Save report (+ optional Jira post) ─────────────────────
+    _step(5, STEPS, "Saving report...")
 
     report_path = Path("docs/qa_reports") / f"{ticket_id}_qa_coverage.md"
     report_path.parent.mkdir(parents=True, exist_ok=True)
@@ -153,16 +160,16 @@ async def run(ticket_id: str) -> None:
         format_qa_markdown(ticket_id, ticket, result),
         encoding="utf-8",
     )
-    _ok(f"Saved  →  {report_path}")
+    _ok(f"Saved  ->  {report_path}")
 
-    comment_id = await push_qa_report(ticket_id, result, parent=parent)
-    target = parent["id"] if parent else ticket_id
-    _ok(f"Posted to Jira  →  {target}  (comment: {comment_id})")
-    if parent:
-        _ok(
-            f"Child reference prepended: "
-            f"[{ticket_id}|{settings.jira_url}/browse/{ticket_id}]"
-        )
+    if post:
+        target = parent["id"] if parent else ticket_id
+        comment_id = await push_qa_report(ticket_id, result, target_id=target)
+        _ok(f"Posted to Jira  ->  {target}  (comment: {comment_id})")
+        if parent:
+            _ok(f"Child reference: {ticket_id} -> parent {target}")
+    else:
+        _ok("Skipped Jira post  (add --post to publish the comment)")
 
     elapsed = time.time() - t0
     print()
@@ -179,5 +186,10 @@ if __name__ == "__main__":
         print(__doc__)
         sys.exit(0)
 
-    raw = " ".join(sys.argv[1:])
-    asyncio.run(run(parse_ticket_id(raw)))
+    args = [a for a in sys.argv[1:] if a != "--post"]
+    post = "--post" in sys.argv[1:]
+    if not args:
+        print(__doc__)
+        sys.exit(0)
+    raw = " ".join(args)
+    asyncio.run(run(parse_ticket_id(raw), post=post))

@@ -37,6 +37,17 @@ class Settings(BaseSettings):
     github_frontend_repo: str = ""
     github_qa_repo: str = ""
 
+    # Code retrieval mode:
+    #   "live"   → read code straight from GitHub per ticket (always fresh, READ-ONLY).
+    #   "qdrant" → use the pre-indexed github_backend/github_frontend vector collections
+    #              (the old clone-and-embed path; kept for fallback).
+    code_retrieval_mode: str = "live"
+    live_code_max_files: int = 6          # files fetched per repo per ticket
+    live_code_max_searches: int = 3       # code-search calls per repo (rate-limit budget)
+    live_code_file_char_limit: int = 3000 # chars kept per fetched file (parity with old chunks)
+    live_code_search_delay: float = 2.0   # seconds between GitHub code-search calls
+                                          # (search has a strict secondary concurrency limit)
+
     # Qdrant
     # Set QDRANT_PATH for local file mode (no server/Docker needed).
     # Leave empty to use QDRANT_URL (server mode) instead.

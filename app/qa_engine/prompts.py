@@ -345,6 +345,12 @@ def build_user_prompt(context: dict) -> str:
 
 **Epic:** {context.get("epic_context") or "None"}
 
+**Linked & Related Issues — links + sibling tickets under the same parent/epic (regression risk — context only, do NOT write feature tests for these):**
+{context.get("linked_issues_context") or "None."}
+
+**Parent / Epic Scope (background — do NOT expand test scope to these):**
+{context.get("parent_scope_context") or "None."}
+
 **Recent Comments (UAT notes, dev notes):**
 {comments[:1500]}
 

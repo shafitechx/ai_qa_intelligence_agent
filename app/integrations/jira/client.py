@@ -57,9 +57,29 @@ class JiraClient:
             "mvp_definition": self._clean_text(fields.get(CF_MVP) or ""),
             "comments": comments,
             "parent": parent,
+            "linked_issues": self._linked_issues(fields),
+            "children": self._children(fields),
             "epic": epic,
             "retrieval_query": self._build_retrieval_query(fields),
         }
+
+    @staticmethod
+    def _linked_issues(fields: dict) -> list[dict]:
+        from app.integrations.jira.utils import _parse_issue_links
+        return _parse_issue_links(fields)
+
+    @staticmethod
+    def _children(fields: dict) -> list[dict]:
+        """Direct sub-tasks of this issue (used to surface a ticket's siblings)."""
+        out = []
+        for s in (fields.get("subtasks") or []):
+            sf = s.get("fields", {})
+            out.append({
+                "id": s.get("key"),
+                "title": sf.get("summary", ""),
+                "status": sf.get("status", {}).get("name", ""),
+            })
+        return out
 
     async def get_projects(self) -> list[dict]:
         projects = await asyncio.to_thread(self._client.projects)

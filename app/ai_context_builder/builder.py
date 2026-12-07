@@ -36,7 +36,9 @@ class AIContextBuilder:
         is_empty_ac = not acceptance_criteria or acceptance_criteria.startswith("<Define")
         is_sub_task = ticket.get("issue_type", "").lower() in ("sub-task", "subtask")
 
-        if is_sub_task and (not description or is_empty_ac):
+        # Always pull the parent (story) when one exists, so its AC/description is
+        # available as supplementary scope — not only for empty-AC sub-tasks.
+        if ticket.get("parent"):
             parent_full = await self._fetch_parent(ticket)
 
         parent_description = ""
@@ -68,6 +70,30 @@ class AIContextBuilder:
                 if snippet:
                     parent_context += f"\n\nParent description excerpt:\n{snippet}"
 
+        # Related issues for regression context (CONTEXT, never test scope):
+        #   - linked issues (relates/blocks/depends/duplicates)
+        #   - sibling sub-tasks under the same parent (parent's other children)
+        related = list(ticket.get("linked_issues") or [])
+        # sibling sub-tasks (parent's other children)
+        for ch in (parent_full or {}).get("children", []) or []:
+            if ch.get("id") and ch["id"] != ticket["id"]:
+                related.append({
+                    "key": ch.get("id", ""),
+                    "type": "sibling sub-task",
+                    "summary": ch.get("title", ""),
+                    "status": ch.get("status", ""),
+                })
+        # sibling stories under the same epic (JQL-fetched in fetch_ticket)
+        for s in (ticket.get("sibling_issues") or []):
+            related.append({
+                "key": s.get("key", ""),
+                "type": (f"sibling {s.get('type', '')}".strip() or "sibling"),
+                "summary": s.get("summary", ""),
+                "status": s.get("status", ""),
+            })
+        linked_issues_context = self._format_linked_issues(related)
+        parent_scope_context  = self._format_parent_scope(parent_full, ticket.get("epic"))
+
         context = {
             "ticket_id":           ticket["id"],
             "feature_title":       ticket["title"],
@@ -77,6 +103,8 @@ class AIContextBuilder:
             "labels":              ticket.get("labels", []),
             "parent_context":      parent_context,
             "epic_context":        ticket.get("epic"),
+            "linked_issues_context": linked_issues_context,
+            "parent_scope_context":  parent_scope_context,
             "recent_comments":     self._normalise_comments(ticket.get("comments", [])),
 
             # Retrieved organisational knowledge
@@ -94,8 +122,49 @@ class AIContextBuilder:
             qa=len(qa_chunks),
             historical=len(historical_chunks),
             parent_fetched=parent_full is not None,
+            linked_issues=len(ticket.get("linked_issues") or []),
         )
         return context
+
+    def _format_linked_issues(self, linked: list[dict]) -> str:
+        """Flatten linked/related issues into a regression-risk list (deduped by key)."""
+        if not linked:
+            return ""
+        lines = []
+        seen: set[str] = set()
+        for l in linked:
+            key = l.get("key", "")
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            rel = l.get("type") or "linked"
+            summary = (l.get("summary") or "")[:140]
+            status = l.get("status") or ""
+            lines.append(f"- {key} [{rel}] — {summary} ({status})")
+            if len(lines) >= 15:
+                break
+        return "\n".join(lines)
+
+    def _format_parent_scope(self, parent_full: dict | None, epic) -> str:
+        """Parent story AC/description + epic title, labelled as supplementary scope."""
+        parts: list[str] = []
+        if parent_full:
+            pid = parent_full.get("id", "")
+            ptitle = parent_full.get("title", "")
+            if pid or ptitle:
+                parts.append(f"Parent story {pid}: {ptitle}".strip())
+            pac = (parent_full.get("acceptance_criteria") or "").strip()
+            if pac.startswith("<Define"):
+                pac = ""
+            pdesc = (parent_full.get("description") or "").strip()
+            if pac:
+                parts.append(f"Parent acceptance criteria:\n{pac[:1200]}")
+            elif pdesc:
+                parts.append(f"Parent description:\n{pdesc[:1000]}")
+        etitle = (epic.get("title") if isinstance(epic, dict) else epic) or ""
+        if etitle:
+            parts.append(f"Epic: {etitle}")
+        return "\n\n".join(parts)
 
     async def _fetch_parent(self, ticket: dict) -> dict | None:
         parent_meta = ticket.get("parent")

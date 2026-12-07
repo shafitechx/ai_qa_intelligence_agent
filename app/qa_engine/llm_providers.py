@@ -113,23 +113,54 @@ async def list_providers() -> list[dict]:
 
 
 async def get_active_provider():
-    """Return the active LLMProvider ORM object with its key DECRYPTED, or None.
+    """Return the active LLMProvider with its key DECRYPTED, or None.
 
-    The key is decrypted onto the (about-to-be-detached) object so callers like
-    the engine keep reading `provider.api_key` unchanged. The session is not
-    committed, so the decrypted value is never written back to the DB.
+    Reads the active provider from the DB (seeding it from .env on first run).
+    If the DB is unreachable — e.g. the CLI runner on a host without Postgres up —
+    fall back to building a provider straight from .env keys so analysis still
+    works with just an API key configured.
     """
     from sqlalchemy import select
     from app.db.session import AsyncSessionLocal
     from app.db.models import LLMProvider
     from app.security.crypto import decrypt
-    async with AsyncSessionLocal() as db:
-        await _seed_from_env(db)
-        r = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
-        p = r.scalar_one_or_none()
-        if p and p.api_key:
-            p.api_key = decrypt(p.api_key)
-        return p
+    try:
+        async with AsyncSessionLocal() as db:
+            await _seed_from_env(db)
+            r = await db.execute(select(LLMProvider).where(LLMProvider.is_active == True))  # noqa: E712
+            p = r.scalar_one_or_none()
+            if p and p.api_key:
+                p.api_key = decrypt(p.api_key)
+            if p:
+                return p
+    except Exception as exc:
+        log.warning("llm_providers.db_unavailable_env_fallback", error=str(exc))
+    return _provider_from_env()
+
+
+def _provider_from_env():
+    """Build an unsaved LLMProvider from .env keys (Groq priority, else Anthropic).
+
+    Used as a DB-less fallback. The key is set in plaintext (never persisted).
+    """
+    from app.db.models import LLMProvider
+    from app.config import settings
+
+    if getattr(settings, "groq_api_key", ""):
+        return LLMProvider(
+            name="Groq", provider_type="openai",
+            base_url="https://api.groq.com/openai/v1",
+            api_key=settings.groq_api_key, model=settings.groq_model,
+            input_price=0.0, output_price=0.0, is_active=True,
+        )
+    if getattr(settings, "anthropic_api_key", ""):
+        return LLMProvider(
+            name="Anthropic", provider_type="anthropic",
+            base_url="https://api.anthropic.com",
+            api_key=settings.anthropic_api_key, model=settings.claude_model,
+            input_price=3.0, output_price=15.0, is_active=True,
+        )
+    return None
 
 
 # ── Write ─────────────────────────────────────────────────────────────────────
