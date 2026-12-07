@@ -15,6 +15,8 @@ Give it a Jira ticket ID. It reads your **codebase**, **Confluence docs**, and *
 
 Every test case references a **real** endpoint, component, or business rule pulled from your organization's knowledge — not invented ones.
 
+**~15s** to generate  ·  **20–50** structured test cases per ticket  ·  **1** LLM call  ·  **4** entry points (dashboard · CLI · REST API · Jira webhook)
+
 <p align="center">
   <img src="docs/system_images/dashboard.png" alt="AI QA Intelligence Agent — dashboard" width="900">
 </p>
@@ -23,8 +25,10 @@ Every test case references a **real** endpoint, component, or business rule pull
 
 ## Table of Contents
 
-- [Why](#why)
+- [Business Problem & Solution](#business-problem--solution)
 - [Features](#features)
+- [FDE Case Study](#fde-case-study)
+- [Business Impact](#business-impact)
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
 - [Architecture](#architecture)
@@ -33,14 +37,20 @@ Every test case references a **real** endpoint, component, or business rule pull
 - [Usage](#usage)
 - [Project structure](#project-structure)
 - [End-to-end flow](#end-to-end-flow)
+- [Security & limitations](#security--limitations)
 - [Development](#development)
+- [Future improvements](#future-improvements)
 - [Documentation](#documentation)
 
 ---
 
-## Why
+## Business Problem & Solution
 
-| Problem | How this solves it |
+**The problem.** QA engineers spend significant time reviewing Jira tickets, understanding requirements, and manually preparing test coverage. The information they need is scattered across source code, technical documentation, and historical tickets. The result is repetitive work that slows QA preparation and increases the risk of missing important test scenarios.
+
+**The solution.** AI QA Intelligence Agent connects these knowledge sources and generates structured, organization-aware test coverage from a single Jira ticket. It fits into the existing QA workflow — engineers review, refine, and publish the generated coverage directly back to Jira — rather than replacing their judgment.
+
+| Pain point | How the agent addresses it |
 |---------|--------------------|
 | Writing test cases by hand takes hours per ticket | One LLM call produces 20–50 structured cases in ~15 seconds |
 | AI tools hallucinate components that don't exist | RAG retrieval grounds every case in real code, docs, and tickets |
@@ -61,6 +71,42 @@ Every test case references a **real** endpoint, component, or business rule pull
 - **👍 Feedback-driven learning** — per-test ratings become few-shot examples that steer future generations.
 - **📋 QMetry integration** — push AI-generated test cases into QMetry.
 - **🔐 Encrypted credentials at rest** — Jira/Confluence/GitHub and LLM keys are Fernet-encrypted in the database.
+
+---
+
+## FDE Case Study
+
+How I approached this as the engineer responsible for delivering an end-to-end solution.
+
+**Problem discovery.** Identified the repetitive effort in preparing QA test coverage and the difficulty of pulling together the engineering knowledge it depends on — requirements, source code, and historical context — which lives across separate systems.
+
+**Solution design.** Designed a knowledge-aware AI workflow that combines Jira requirements, Confluence documentation, and GitHub source code to generate relevant, grounded test scenarios, with a human-in-the-loop review step before anything is published.
+
+**Implementation.** Built the application with FastAPI, a RAG pipeline over Qdrant, PostgreSQL, and Redis, containerized with Docker — plus integrations for Jira, Confluence, GitHub, and QMetry, and a pluggable multi-provider LLM layer.
+
+**Workflow integration.** Made the agent reachable through four entry points — web dashboard, CLI, REST API, and Jira webhook — so it slots into existing engineering workflows rather than replacing them.
+
+**Validation.** Evaluated on real Jira tickets, with QA engineers reviewing the generated coverage and rating individual test cases through the built-in 👍/👎 feedback loop. *(Client and project details are confidential under contract.)* Their feedback confirmed the generated coverage is valid and useful in practice. A repeatable eval harness (`evals/`) scores output against a curated expectation set to catch regressions as the prompt evolves.
+
+---
+
+## Business Impact
+
+**Workflow efficiency**
+- Automates the preparation of structured QA test coverage.
+- Removes most of the manual effort of gathering context from multiple engineering systems.
+- Publishes coverage directly to Jira, keeping QA in one place.
+
+**Performance**
+- Generates 20–50 test cases in ~15 seconds.
+- Completes the end-to-end pipeline in ~12–25 seconds per ticket.
+
+**Quality & reliability**
+- Grounds every test case in retrieved code, documentation, and ticket history.
+- Covers positive, negative, and edge-case scenarios for both frontend and backend.
+- Improves over time through a feedback loop that steers future generations.
+
+> Validated qualitatively by QA engineers as valid and useful. Quantitative time-savings will be published once measured against a controlled manual baseline.
 
 ---
 
@@ -454,6 +500,24 @@ The **feedback loop** closes this: when you rate a test 👍/👎 in the dashboa
 
 ---
 
+## Security & limitations
+
+**Security**
+- Session-based dashboard login; cookies are `httponly` + `samesite=lax`.
+- Service credentials (Jira / Confluence / GitHub + LLM keys) are Fernet-encrypted at rest in the database.
+- Optional HMAC-SHA256 verification on the Jira webhook, and an optional `X-API-Key` on the REST endpoint.
+- Secrets live only in `.env` (git-ignored) or encrypted in the DB — never in source control.
+
+Full details in [ARCHITECTURE.md](ARCHITECTURE.md#10-security).
+
+**Limitations**
+- Generated coverage is a strong first draft intended for engineer review — not a replacement for QA judgment.
+- Retrieval quality depends on how well the codebase and docs are indexed; very large or sparsely-documented repos may need tuning.
+- Automated scoring of generated coverage is still being expanded (see `evals/`).
+- Quantitative business impact has not yet been measured against a controlled manual baseline.
+
+---
+
 ## Development
 
 ```bash
@@ -479,6 +543,17 @@ docker compose up --build -d app   # rebuild just the app after code changes
 ```
 
 Back up / restore the whole app (DB + vectors) with `./backup.sh` — see [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md).
+
+---
+
+## Future improvements
+
+- **Playwright automation generation** — extend the agent to emit runnable Playwright E2E tests from the generated coverage *(in planning)*.
+- Evaluate generated coverage against expert-reviewed test cases as a scored benchmark.
+- Improve retrieval quality for large and complex codebases.
+- Expand automated validation of generated test cases.
+- Measure business impact across different QA workflows.
+- Improve monitoring and operational visibility for production deployments.
 
 ---
 
